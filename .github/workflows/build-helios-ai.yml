@@ -16,6 +16,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -24,7 +27,25 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Restore selected Android SDK packages
+        id: android-sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/lib/android/sdk/platforms/android-35
+            /usr/local/lib/android/sdk/build-tools/36.0.0
+            /usr/local/lib/android/sdk/licenses
+          key: android-sdk-v1-${{ runner.os }}-${{ runner.arch }}-api35-bt36.0.0
+      - name: Check Android SDK availability
+        id: android-sdk-check
+        run: |
+          if [ -f "$ANDROID_HOME/platforms/android-35/android.jar" ] && [ -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ] && [ -x "$ANDROID_HOME/build-tools/36.0.0/aapt" ] && [ -s "$ANDROID_HOME/licenses/android-sdk-license" ]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+          fi
       - name: Set up Android SDK
+        if: steps.android-sdk-check.outputs.ready != 'true'
         uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools platforms;android-35 build-tools;36.0.0"
@@ -35,8 +56,11 @@ jobs:
           test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+          cache-cleanup: on-success
       - name: Test and build debug APK
-        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+        run: bash gradlew --no-daemon --build-cache :app:testDebugUnitTest :app:assembleDebug
       - name: Verify APK and create checksum
         run: |
           set -euo pipefail
