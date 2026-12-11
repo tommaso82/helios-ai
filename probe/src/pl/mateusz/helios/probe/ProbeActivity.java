@@ -61,9 +61,9 @@ public final class ProbeActivity extends Activity {
         try {ServiceInfo s=getPackageManager().getServiceInfo(name,0); line(g,shortName+" exported="+s.exported+" permission="+s.permission);}
         catch(Exception e){line(g,shortName+" metadata: "+e);return;}
         Intent i=new Intent().setComponent(name); if(action!=null)i.setAction(action);
+        final boolean[] done={false};
         ServiceConnection c=new ServiceConnection(){
-            boolean done;
-            @Override public void onServiceConnected(ComponentName n,IBinder b){if(done)return; done=true;
+            @Override public void onServiceConnected(ComponentName n,IBinder b){if(done[0])return; done[0]=true;
                 worker.execute(()->{
                     try {
                         String descriptor=b.getInterfaceDescriptor();
@@ -80,10 +80,10 @@ public final class ProbeActivity extends Activity {
                 });
             }
             @Override public void onServiceDisconnected(ComponentName n){line(g,shortName+" disconnected");}
-            @Override public void onNullBinding(ComponentName n){done=true;line(g,shortName+" NULL binding");}
-            @Override public void onBindingDied(ComponentName n){done=true;line(g,shortName+" binding died");}
+            @Override public void onNullBinding(ComponentName n){done[0]=true;line(g,shortName+" NULL binding");}
+            @Override public void onBindingDied(ComponentName n){done[0]=true;line(g,shortName+" binding died");}
         };
-        try {boolean ok=bindService(i,c,BIND_AUTO_CREATE);line(g,shortName+" bind="+ok);if(ok){bound.add(c);ui.postDelayed(()->{if(!done && g==generation)line(g,shortName+" connection timeout");},7000);}}
+        try {boolean ok=bindService(i,c,BIND_AUTO_CREATE);line(g,shortName+" bind="+ok);if(ok){bound.add(c);ui.postDelayed(()->{if(!done[0] && g==generation)line(g,shortName+" connection timeout");},7000);}}
         catch(Exception e){line(g,shortName+" bind exception: "+e);}
     }
     private static String read(IBinder b,String descriptor,int code,boolean decimal)throws RemoteException{
