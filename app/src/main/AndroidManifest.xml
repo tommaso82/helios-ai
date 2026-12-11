@@ -7,7 +7,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- SPEC 0.12 pkt 5.5: granted by the clock tools once, then Helios changes brightness on its own. -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
-    <application android:name=".HeliosApp" android:label="Helios" android:allowBackup="false" android:usesCleartextTraffic="true" android:theme="@android:style/Theme.Material.NoActionBar" android:icon="@drawable/ic_helios">
+    <application android:name=".HeliosApp" android:label="Helios AI" android:allowBackup="false" android:usesCleartextTraffic="true" android:theme="@android:style/Theme.Material.NoActionBar" android:icon="@drawable/ic_helios">
         <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="landscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -25,7 +25,7 @@
         <!-- SPEC 0.12 pkt 5.8: hands the update file to the clock tools, read only, grant only. -->
         <provider
             android:name=".ApkProvider"
-            android:authorities="pl.mateusz.helios.files"
+            android:authorities="${applicationId}.files"
             android:exported="false"
             android:grantUriPermissions="true" />
     </application>

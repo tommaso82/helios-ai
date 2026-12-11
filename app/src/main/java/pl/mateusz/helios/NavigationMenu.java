@@ -27,7 +27,7 @@ final class NavigationMenu {
     private final java.util.function.BooleanSupplier updateBusy;
     private Dialog dialog;
     private String status="";
-    interface Actions {void talk();void cancel();void pair();void device();void update();void tools();
+    interface Actions {void talk();void cancel();void pair();void gemini();void device();void update();void tools();
         /** Label with the live reading, and a tap that steps the darkness threshold (SPEC 0.13 pkt 3). */
         String screensaverLabel();void screensaverStep();}
     private final Actions actions;
@@ -49,6 +49,7 @@ final class NavigationMenu {
         org.json.JSONObject cfg=connection.get();
         diagnostics.setText("Helios "+BuildConfig.VERSION_NAME+"\nHA: "+(cfg==null?I18n.t("brak parowania"):cfg.optString("url",""))+"\n"+status);rows.addView(diagnostics);
         button(rows,I18n.t("Rozmowa z Nabu"),()->{close();actions.talk();});
+        button(rows,"Gemini Live · API",()->{close();actions.gemini();});
         button(rows,I18n.t("Anuluj rozmowę"),()->{close();actions.cancel();});
         Button language=button(rows,languageLabel(),()->{});
         language.setOnClickListener(v->{
@@ -66,8 +67,8 @@ final class NavigationMenu {
         button(rows,I18n.t("Dostępność"),()->open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         button(rows,I18n.t("Ekran główny"),()->open(new Intent(Settings.ACTION_HOME_SETTINGS)));
         button(rows,I18n.t("Aplikacje"),this::apps);
-        Button update=button(rows,I18n.t("Aktualizacja Heliosa"),()->{close();actions.update();});
-        update.setEnabled(!updateBusy.getAsBoolean()); // the menu is rebuilt on every open and busy() is computed on demand, so this is always current
+        Button update=button(rows,"Helios AI · build sperimentale",()->{});
+        update.setEnabled(false); // the menu is rebuilt on every open and busy() is computed on demand, so this is always current
         dialog.setContentView(panel);
         Window window=dialog.getWindow();
         if(window!=null){

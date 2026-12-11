@@ -129,7 +129,11 @@ public final class MainActivity extends Activity implements AssistClient.Listene
     private TextView panelTitle;
     private DashboardSpec.Item panelItem;
     private Runnable panelRefresh; // re-renders the open cover panel from the latest states (both rows, button availability)
-    private AssistClient voice;
+    private VoiceSession voice;
+    private boolean geminiSettingsOpen;
+    private boolean geminiMode(){return getSharedPreferences("gemini",MODE_PRIVATE).getBoolean("enabled",false);}
+    private String geminiKey(){return getSharedPreferences("gemini",MODE_PRIVATE).getString("key","");}
+    private boolean voiceConfigured(){return geminiMode()?!geminiKey().isEmpty():config!=null&&!config.optBoolean("auth_invalid",false);}
     private boolean resumed,busy,recording,pendingVoice,pairing;
     private final Runnable tick=new Runnable(){public void run(){
         Date now=new Date();
@@ -164,12 +168,12 @@ public final class MainActivity extends Activity implements AssistClient.Listene
         if(pairing)return I18n.t("parowanie");
         if(musicActive)return I18n.t("muzyka");
         if(panel!=null)return I18n.t("panel rolet");
-        if(onboardingDialog!=null)return "onboarding";
+        if(onboardingDialog!=null||geminiSettingsOpen)return "onboarding";
         if(navigation.isShowing())return "menu";
         if(library!=null&&library.isShowing())return I18n.t("biblioteka");
         if(dashboard.musicOverlay().isOpen())return I18n.t("odtwarzacz");
-        if(connectionIssue!=null)return I18n.t("brak HA: ")+connectionIssue;
-        if(configIssue!=null)return I18n.t("konfiguracja: ")+configIssue;
+        if(!geminiMode()&&connectionIssue!=null)return I18n.t("brak HA: ")+connectionIssue;
+        if(!geminiMode()&&configIssue!=null)return I18n.t("konfiguracja: ")+configIssue;
         // A conditional tile is this panel's notification. Whether one holds the panel up is the house's call:
         // where a tile stays lit for days, blocking on it means the night clock never appears at all.
         if(notificationsBlock)for(Map.Entry<String,Boolean> e:visibility.entrySet())
@@ -234,6 +238,7 @@ public final class MainActivity extends Activity implements AssistClient.Listene
             public void talk(){manualTalk();}
             public void cancel(){if(voice!=null)voice.cancel();}
             public void pair(){onboarding(false);}
+            public void gemini(){geminiSettings();}
             public void device(){deviceDialog();}
             public void update(){if(service!=null)service.update();}
             public void tools(){toolsDialog();}
@@ -258,8 +263,8 @@ public final class MainActivity extends Activity implements AssistClient.Listene
         dashboard.setSpec(spec,this::tap);renderDashboard();
         Intent intent=new Intent(this,HeliosService.class);
         startForegroundService(intent);bindService(intent,serviceConnection,Context.BIND_AUTO_CREATE);
-        if(config==null||config.optBoolean("auth_invalid",false))onboarding(false);
-        else if(config.optInt("protocol",1)<2)onboarding(true); // paired before 0.10 with a human account's token: works, but asks for the new pairing at every start
+        if(!geminiMode()&&(config==null||config.optBoolean("auth_invalid",false)))geminiSettings();
+        else if(!geminiMode()&&config.optInt("protocol",1)<2)onboarding(true); // paired before 0.10 with a human account's token: works, but asks for the new pairing at every start
     }
     /** Back on the music full screen returns to the panel (SPEC 0.11 pkt 3.2); elsewhere the launcher behaviour stays. */
     @Override public void onBackPressed(){
@@ -283,7 +288,7 @@ public final class MainActivity extends Activity implements AssistClient.Listene
         // the service outlives this activity: a listener left behind holds the old view and its bitmaps
         if(service!=null){service.setMusicListener(null);service.setAppearanceListener(null);}detachHa();try{unbindService(serviceConnection);}catch(IllegalArgumentException ignored){}stopWake();if(voice!=null)voice.cancel();audio.shutdown();network.shutdownNow();diagnostics.shutdown();super.onDestroy();}
     private void manualTalk(){
-        if(config==null||config.optBoolean("auth_invalid",false)){connect();return;}
+        if(!voiceConfigured()){geminiSettings();return;}
         if(busy){if(recording)voice.finishSpeech();else voice.cancel();return;}
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},1);return;}
         startVoice();
@@ -304,7 +309,35 @@ public final class MainActivity extends Activity implements AssistClient.Listene
             }
         }finally{c.disconnect();}
     }
-    private void connect(){onboarding(false);}
+    private void connect(){if(geminiMode())geminiSettings();else onboarding(false);}
+    private void geminiSettings(){
+        if(geminiSettingsOpen||isFinishing()||isDestroyed())return;
+        geminiSettingsOpen=true;stopWake();if(voice!=null&&busy)voice.cancel();
+        android.content.SharedPreferences prefs=getSharedPreferences("gemini",MODE_PRIVATE);
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        int pad=Theme.dp(this,12);form.setPadding(pad,pad,pad,pad);
+        TextView info=new TextView(this);info.setText("Gemini Live · API key Google AI Studio. Usa un progetto senza fatturazione. La voce viene inviata a Google solo dopo l'attivazione.");form.addView(info);
+        android.widget.EditText key=new android.widget.EditText(this);
+        key.setHint("API key");key.setSingleLine(true);key.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        key.setText(geminiKey());form.addView(key);
+        android.widget.EditText model=new android.widget.EditText(this);model.setSingleLine(true);model.setHint("Modello Gemini Live");
+        model.setText(prefs.getString("model",GeminiProtocol.DEFAULT_MODEL));form.addView(model);
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Helios AI · Gemini Live").setView(scroll)
+                .setPositiveButton("Salva",null).setNeutralButton("Home Assistant",(d,w)->{
+                    prefs.edit().putBoolean("enabled",false).apply();renderDashboard();onboarding(false);
+                }).setNegativeButton("Annulla",null).create();
+        dialog.setOnDismissListener(d->{geminiSettingsOpen=false;if(!isDestroyed()&&resumed)main.post(this::startWake);});
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String k=key.getText().toString().trim(),mod=model.getText().toString().trim();
+            if(k.isEmpty()){key.setError("Inserisci la chiave API");return;}
+            if(!GeminiProtocol.validModel(mod)){model.setError("ID modello Live non valido");return;}
+            prefs.edit().putString("key",k).putString("model",mod).putBoolean("enabled",true).apply();
+            renderDashboard();dialog.dismiss();
+        }));
+        if(dialog.getWindow()!=null)dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        dialog.show();
+    }
     /**
      * Asks HA for the daily forecast of every wide weather tile, so tomorrow needs no helper entity in HA.
      * A session carries its own subscriptions, so this runs again on every reconnect; a refusal simply leaves
@@ -368,8 +401,8 @@ public final class MainActivity extends Activity implements AssistClient.Listene
 
     // --- dashboard ---
     private void renderDashboard(){
-        String issue=connectionIssue!=null?connectionIssue:configIssue;
-        dashboard.setIssue(issue);navigation.status(issue==null?I18n.t("HA: połączono, dane aktualne"):issue);
+        String issue=geminiMode()&&config==null?null:connectionIssue!=null?connectionIssue:configIssue;
+        dashboard.setIssue(issue);navigation.status(geminiMode()?"Gemini Live · Okay Nabu":issue==null?I18n.t("HA: połączono, dane aktualne"):issue);
         dashboard.render(states,visibility,live);
         observeAlertOffs();
         if(service!=null)service.alertBlink(resumed&&spec!=null&&AlertsModel.blink(spec.allItems(),states,live,silencedBlinks)); // SPEC 0.20 pkt 4b/4c
@@ -609,14 +642,14 @@ public final class MainActivity extends Activity implements AssistClient.Listene
 
     // --- voice ---
     private void startVoice(){
-        if(busy||config==null||!resumed)return;busy=true;stopWake();recording=false;
-        voice=new AssistClient(this,config,()->service==null?null:service.deviceId(),this);
-        final AssistClient current=voice;
+        if(busy||!voiceConfigured()||!resumed||geminiSettingsOpen)return;busy=true;stopWake();recording=false;
+        voice=geminiMode()?new GeminiLiveClient(this,geminiKey(),getSharedPreferences("gemini",MODE_PRIVATE).getString("model",GeminiProtocol.DEFAULT_MODEL),this):new AssistClient(this,config,()->service==null?null:service.deviceId(),this);
+        final VoiceSession current=voice;
         audio.execute(()->{try{current.run();}finally{main.post(()->{busy=false;recording=false;if(isDestroyed())return;main.postDelayed(this::startWake,1000);});}});
     }
     private void stopWake(){if(wakeListener!=null){wakeListener.stop();wakeListener=null;}}
     private void startWake(){
-        if(!resumed||isDestroyed()||busy||config==null||config.optBoolean("auth_invalid",false)||wakeListener!=null)return; // SPEC 0.10 pkt 8.2: no socket to HA at all while the token is refused - the assist pipeline included
+        if(!resumed||isDestroyed()||busy||geminiSettingsOpen||!voiceConfigured()||wakeListener!=null)return; // SPEC 0.10 pkt 8.2: no socket to HA at all while the token is refused - the assist pipeline included
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             dashboard.setMessage(I18n.t("Mikrofon wymaga zgody. Przytrzymaj HELIOS → Rozmowa."));
             if(!getSharedPreferences("helios",MODE_PRIVATE).getBoolean("microphone_requested",false)){
@@ -1030,7 +1063,7 @@ public final class MainActivity extends Activity implements AssistClient.Listene
             java.io.File log=new java.io.File(getFilesDir(),"assist-events.jsonl");
             if(log.length()>2_000_000)log.delete(); // ponytail: unbounded append since 0.4; a simple rotate keeps storage flat on a clock nobody can clean up
             try(FileOutputStream file=openFileOutput("assist-events.jsonl",MODE_APPEND)){file.write((encoded+"\n").getBytes("UTF-8"));}
-            String endpoint=config==null?"":config.optString("diagnostics_url","");
+            String endpoint=geminiMode()||config==null?"":config.optString("diagnostics_url","");
             if(!endpoint.isEmpty()&&!diagnostics.isShutdown())diagnostics.execute(()->{
                 HttpURLConnection c=null;
                 try{c=(HttpURLConnection)new URL(endpoint).openConnection();c.setConnectTimeout(1000);c.setReadTimeout(1000);c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");try(OutputStream out=c.getOutputStream()){out.write(encoded.getBytes("UTF-8"));}c.getResponseCode();}

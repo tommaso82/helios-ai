@@ -13,7 +13,7 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 /** One user-triggered Assist session; audio is never captured while idle. */
-public final class AssistClient {
+public final class AssistClient implements VoiceSession {
     public interface Listener { void onState(String text); void onEvent(String event,String detail); }
     private final Context ctx;
     private final JSONObject config;
