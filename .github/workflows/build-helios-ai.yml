@@ -1,0 +1,58 @@
+name: Build Helios AI
+
+on:
+  push:
+    branches: [gemini-live]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: helios-ai-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;36.0.0"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Test and build debug APK
+        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify APK and create checksum
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/helios-ai-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose dist/helios-ai-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging dist/helios-ai-debug.apk | tee dist/apk-info.txt
+          grep -F "package: name='pl.mateusz.helios.ai'" dist/apk-info.txt
+          unzip -Z1 dist/helios-ai-debug.apk | grep -Fx 'lib/armeabi-v7a/libmicrowakeword.so'
+          (cd dist && sha256sum helios-ai-debug.apk > SHA256SUMS)
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: helios-ai-arm32-debug
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
