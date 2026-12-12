@@ -1,3 +1,9 @@
+# Checkpoint audio completo — 12 dicembre 2026
+
+[Handover operativo: risultati e prossimi passi](docs/HANDOVER-AUDIO-2026-12-12.md) · [Ricerca vendor MT8167 integrale](docs/SPEC-VENDOR-AUDIO-MT8167-FRIDAY-2026-12-12.md) · [Ricerca Google integrale](docs/SPEC-NATIVE-AUDIO-FRIDAY-2026-12-12.md).
+
+Le specifiche dei due analisti sono archiviate; le prove fisiche residue e la revisione 0.4.2 non sono ancora eseguite. Le istruzioni storiche 0.4 riportate sotto non costituiscono il piano corrente.
+
 # Ripartenza — ricerca audio completa (12 dicembre 2026)
 
 [Checkpoint operativo e decisioni per la prossima revisione](docs/CHECKPOINT-AUDIO-RESEARCH-2026-12-12.md). [Specifica vendor MT8167/ALSA/HAL](docs/SPEC-VENDOR-AUDIO-MT8167-FRIDAY-2026-12-12.md) — ricerca integrale del secondo collega, completa la specifica Google. Alpha 0.4.1 resta il riferimento; nessuna 0.4.2 implementata.

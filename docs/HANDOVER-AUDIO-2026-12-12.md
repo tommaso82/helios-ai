@@ -1,0 +1,24 @@
+# Checkpoint audio Friday — 12 dicembre 2026
+
+## Stato e fonti
+Ramo alpha-0.4.1. Baseline applicativa 0a3d68114124e01190475f0e64c92882ebcae7dc; nessuna 0.4.2 implementata. Questo commit archivia il lavoro dei due analisti indipendenti, senza riscrivere le loro specifiche. La ricerca vendor è recuperata dal documento completo allegato dall'utente, non dal commit locale 11981a2 (non pubblicato). Il documento originale è conservato integralmente come testo, salvo eventuale normalizzazione di fine riga dall'estrazione. Non sono pubblicati binari, APK, dump completi o segreti.
+
+1. [Audit e prove fisiche 0.4.1](WAKE-NATIVE-GOOGLE-AUDIT-2026-12-12.md)
+2. [Specifica APK Google](SPEC-NATIVE-AUDIO-FRIDAY-2026-12-12.md) — analisi già pubblicata al commit b2b50680470704ddb16d098d79e32422db514d7e.
+3. [Specifica HAL MediaTek](SPEC-VENDOR-AUDIO-MT8167-FRIDAY-2026-12-12.md) — ricerca completa del secondo collega, inclusi hash, indirizzi ELF, configurazioni, limiti e prove residue.
+
+## Conclusioni da usare, senza trasformare ipotesi in certezze
+- Google: dump riportano MIC (1), 48000 Hz stereo PCM16 e secondo ingresso ECHO_REFERENCE 48000 mono dal bus Loopback. Il percorso AudioInput ricostruito dal primo analista usa letture bloccanti di 20 ms, buffer diretti riutilizzati, timestamp monotono con ancora aggiornata circa ogni 250 ms e richiesta condizionale di priorità audio -16. Il riferimento eco privilegiato non va imitato tramite aggiramento della policy.
+- HAL: l'analista vendor riporta formato ALSA default 48k stereo S16, periodo 20 ms, proprietà persist.sys.audio.record.rate/channels ancora da verificare. La copia normale non mostra chiamate dirette a SRC/remix/preprocessing. Le chiamate indirette e il wrapper HIDL non sono interamente verificati. Il mismatch fra formato HAL dichiarato e campioni consegnati è una spiegazione forte, non una conferma runtime definitiva, del flood 6x.
+- Non assumere che la presenza di due canali provi due capsule indipendenti; misurare correlazione, livelli e ritardo. Non inferire gain digitale dal -29 OEM. La proprietà persist.oem.micSensitivity era vuota.
+- L'AEC automatico della source7 è associato a un percorso standby/riapertura HAL secondo il disassemblato. Assenza di riferimento effettivo e danno alla qualità/stock sono ipotesi da testare; non concludere che qualsiasi AEC sia dannoso. VOW presente come codice/configurazione, nessun percorso pubblico operativo dimostrato.
+- Difetto separato e dimostrato della coda 0.4.1: 100896 campioni post-decim, 6.306 s nominali. Sleep5 anche con frame pronti, replay iniziale 1.5 s e overhead diagnostica sono candidati. Non attribuire tutti i mancati hit al solo backlog.
+- Il presente checkpoint non ripete l'analisi ELF/DEX né certifica indipendentemente tutti gli hash/offset. Le specifiche riportano la metodologia e le evidenze dei colleghi.
+
+## Direzione proposta per 0.4.2 (non implementata)
+Profilo nativo candidato 48k stereo PCM16, MIC(1), letture 960 frame/3840 byte da 20 ms, memoria preallocata, clock monotono, routing e priorità audio verificati. Confrontare 1/6/7 a formato invariato, mantenere un riferimento 16k mono e il percorso legacy solo per diagnosi/confronto. La sorgente7 ha mostrato migliore sopravvivenza alla policy in alcuni test; il foreground service è già presente, quindi non risolve automaticamente la concorrenza. Evitare effetti espliciti nel profilo MIC; verificare stato reale.
+Selezione L/R/media e FIR anti-alias 3:1 a stato continuo verso PCM16 mono16k; misurare CPU, risposta filtro e saturazione. Nessuna decimazione adattiva nel profilo stereo. Controllo rate/timestamp, errori e route; non mascherare anomalie con decimazione euristica. Distinguere startup burst da deviazione persistente.
+Obiettivo p95 attesa applicativa <100 ms a regime (non garanzia end-to-end). Coda limitata con soglia di scarto esplicita, nessun hit obsoleto; il limite di 1s proposto nella specifica vendor non è un obiettivo di latenza. Reset completo dopo discontinuità, verificare variabili TFLite persistenti. Diagnostica IPC/log fuori dal lettore, profilare monitor ON/OFF. Mute e stop invalidano audio pendente. Conservare microWakeWord, cutoff, Gemini Live half-duplex e bridge invariati; non modificare firmware né policy stock.
+
+## Prossimo passo pratico
+Eseguire prima i controlli in sola lettura della sezione 9 della specifica vendor (getprop, ALSA, mixer se disponibile, presenza VOW); poi una sola build sperimentale, quando autorizzata, per misurare formati, sorgenti, canali, silencing, latenza e riarmo. Non forzare stop/disable dei servizi stock per ottenere un test; osservare condizioni disponibili e dichiarare se il confronto non è realizzabile. Tenere separati hit locale, apertura Gemini e risposta vocale. Confermare funzionamento stock e mute hardware. Nessuna registrazione audio o dump privato nel repository.
