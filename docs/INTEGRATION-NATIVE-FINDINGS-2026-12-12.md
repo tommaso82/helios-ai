@@ -215,3 +215,31 @@ CreateTimer: 0x5d1116..0x5d1120 moltiplica durata in secondi per 1000 usando MUL
 
 ### D. Ulteriore lavoro statico prima del probe
 Restano utili: risoluzione istanza ricevente DisplayService e collegamento RPC/delegate; mapping del messaggio weak all'azione tipizzata e verifica round-trip offline del formato; mapping Timer interno -> messaggi display, in particolare field4; esecuzione scheduler.SET e notifiche di scadenza; arco callback fino a Binder e sicurezza ciclo di vita. Ricerca parallela di contratti per reset/add-time/stopwatch. Non modificare la 0.5.2, non usare text.QUERY, non fare probe senza autorizzazione. Le verifiche qui documentate rendono meno speculativa la futura prova, non equivalgono a prova fisica. Follow-up spurio sempre rinviato.
+
+
+## 14. Suite automatica offline CreateTimer, 13 dicembre 2026
+
+Mandato utente: predisporre test automatici offline della struttura dei messaggi prima di passare all'hardware. Implementata una suite isolata in [research/offline/test_native_timer_wire.py](../research/offline/test_native_timer_wire.py), commit 5a637163ffd17781f69b80069cc2492f2edc1b04, blob Git 5e3948166c57fb5bd89e405ecc43ac1339483727. Verificato dopo il push che il contenuto remoto coincide byte per byte con il file eseguito in container (git hash-object locale e blob remoto uguali). Nessun cambiamento in app/, Gradle, workflow, Android o firmware. Commit documentali/test con [skip ci]. Nessuna build APK richiesta. Non pubblicati binari proprietari.
+
+### A. Metodo e riproducibilità
+
+Python 3.13, protobuf 6.33.6 già presente in ambiente. Nessuna rete durante i test. Due implementazioni distinte: encoder minimale varint/length-delimited e riferimento basato su descriptor dinamico Protobuf (schema parziale ricostruito, non .proto vendor), confrontate byte per byte con fixture sintetica frozen derivata dal riferimento, non cattura stock. Un solo timer running, 120000 ms, orologio fisso sintetico 1700000000000, ID offline-1, header ID 42, scadenza coerente e label Offline. Il validatore locale ammette esclusivamente il sottoinsieme canonico candidato, rigetta campi estranei/duplicati, oneof ambiguo, durate non multiple di 1000, overflow della conversione a 32 bit. Sono scelte di sicurezza del test, non una descrizione esaustiva delle regole di accettazione vendor né limiti ufficiali di prodotto. Valore massimo aritmetico positivo 2147483000 ms, non suggerito come durata da provare.
+
+Esecuzione senza device, con dipendenza protobuf installata: `python research/offline/test_native_timer_wire.py -v`. Per controllo aggiuntivo dei binari originali: `python research/offline/test_native_timer_wire.py --vendor-dir /percorso/ai/binari -v`. Riconosce assistant-launcher.apk / assistant-launcher(1).apk e libassistant.so / libassistant(1).so. Con --vendor-dir file assenti o hash discordanti falliscono; senza opzione i due test binari vengono esplicitamente marcati skip. Non necessita ADB, root, emulazione, binari eseguibili vendor, né accesso a servizi.
+
+### B. Risultato osservato
+
+Esecuzione completa in container sugli allegati originali /mnt/data: 8/8 metodi unittest superati (0,306 s, 0 failure/error/skip); solo schema offline: 6 pass, 2 skip espliciti (0,003 s). Nel primo giro completo erano fallite cinque asserzioni di sottotest RawMessageInfo per trascrizione errata dei flag 0x1000 vs 0x400 e tipo bytes del field1 esterno; corrette le aspettative confrontandole con le stringhe DEX e ripetuti tutti i test, senza alterare la semantica ricostruita. Le durate sono misure host non benchmark Helios.
+
+- test_roundtrip: encoder manuale = runtime Protobuf = fixture frozen (119 byte); verifica ID, durata, deadline, etichetta.
+- test_unicode_and_multibyte_lengths: etichetta UTF-8 lunga, prefissi length varint multibyte, confronto indipendente.
+- test_reject_bad_envelopes: nove casi, azione testuale estranea, key/tipo errati, ID zero, campi outer inattesi/duplicati, troncamento e lunghezza malformata.
+- test_reject_bad_timers: quattordici strutture individuali negative e due casi di cardinalità (zero/due timer); assenze, ID vuoto, campo temporale mancante/errato o doppio, duplicati, tipo wire errato, durate nulle, sotto-secondo, non intere in secondi, overflow, deadline incoerente. Il rifiuto è del validatore di test locale, non una prova di rifiuto stock.
+- test_bounds_and_oneof_reference: confine aritmetico, comportamento oneof last-wins del riferimento Protobuf (il validatore locale rifiuta doppia codifica), pausa field4.
+- test_ack_is_correlation_not_creation: fixture sintetica result field4, header ID 42, status 1; match/mismatch/header mancante. L'ack non contiene prova di mutazione e il test non simula uno snapshot reale.
+- test_launcher_raw_message_info: APK SHA256 verificato, stringhe const-string nei sei code_item Lbrx/Lbqj/Lbib/Lbia/Lbin/Lbim di §8, confronto di raw descriptors (prefisso per Lbrx, interi per gli altri).
+- test_native_tags_and_validator: ELF SHA256 verificato, mapping PT_LOAD, confronto bytes delle istruzioni CMP per tag 0a/10/18/20/28/32 del Timer, outer tag22 e bytes di 0x5c7034, stringhe effettive azione/key/tipo. Rilettura llvm-objdump su 0xad21a4..0xad22d0 e 0x5c7034..0x5c7060 conferma gli immediati e controllo bit 0x81/discriminante 4/5. Non è esecuzione del codice ARM.
+
+### C. Gate residui
+
+La suite dimostra la coerenza wire del sottoinsieme ricostruito con due serializzatori e gli ancoraggi statici, non un round-trip del vero parser vendor: manca la risoluzione runtime del weak message di ExecuteLocalActionRequest e il collegamento residuo RPC server/delegate. Non certifica autorizzazioni, persistenza, consegna callback, semantica del display field4 né ringing. Nessun messaggio inviato al clock; non è codice applicativo, nessuna nuova tool Gemini, nessun text.QUERY. Proseguire la verifica statica del weak message e degli archi RPC/scheduler, mantenere il collaudo hardware isolato come passaggio obbligatorio per promuovere CreateTimer. Follow-up spurio sempre rinviato.
