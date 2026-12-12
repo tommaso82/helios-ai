@@ -13,3 +13,26 @@ Channels L/R/MIX and gain x1/x2/x4, threshold sweeps; same PCM for each offline 
 Retrieve only summary (Windows CMD): adb shell run-as pl.mateusz.helios.wakelab cat files/wake-lab-report.txt
 Detailed rows: adb shell run-as pl.mateusz.helios.wakelab cat files/wake-lab-detail.tsv > wake-lab-detail.tsv
 Report overwritten on each suite; save summary before running second suite. No PCM files exist. All UI instructions and prompts are local. Production 0.4.2 untouched. 
+
+## Physical core result — 12 December 2026
+
+User supplied full core summary from Lenovo: suite_complete=true; all 39 clips (20 Friday singles, 10 Nabu singles, 5 Friday pairs, 4 negatives); 869 trace calls, 123308ms trace CPU, 123820ms trace wall; 30 speech reset comparisons, zero divergences; 39 legacy replay/native hit parity checks, zero divergences. Production unaffected.
+
+| Condition | Friday singles | Nabu singles |
+|---|---:|---:|
+| Reference legacy, full clip | 9/20 | 10/10 |
+| No gate, every nominal prehistory (0/250/500/1000/1500/2000/2270/3000ms) | 9/20 | 10/10 |
+| Legacy gate, 0ms prehistory | 0/20 | 0/10 |
+| Legacy gate, 250ms prehistory | 0/20 | 0/10 |
+| Legacy gate, 500ms prehistory | 1/20 | 1/10 |
+| Legacy gate, 1000ms prehistory | 1/20 | 3/10 |
+| Legacy gate, 1500ms prehistory | 9/20 | 8/10 |
+| Legacy gate, >=2000ms prehistory | 9/20 | 10/10 |
+| Cold elapsed gate 0 through 1500ms | 9/20 | 10/10 |
+| Cold elapsed gate 2000ms | 8/20 | 9/10 |
+| Cold elapsed gate 2270ms | 2/20 | 3/10 |
+| Cold elapsed gate 3000ms | 0/20 | 0/10 |
+
+Prehistory starts relative to screen cue, not annotated speech onset; reaction delay is included and FIR already conditioned. Counts alone do not prove the identical individual clips were recognized. No fixed 3s gate necessary on these sequences, not proof of arbitrary cold-start reliability. Friday 9/20 is a substantial unresolved anomaly; detailed per-clip rows needed before attributing to recognition vs cue/label/acquisition. All tested channels and gains and thresholds .55-.80 yield 9/20 Friday; Nabu 10/10 at .75-.90. No reason to lower threshold or boost gain based on aggregate. Mean L/R correlation .928 Friday and .921 Nabu; mix RMS157.929/117.864; no clipping even x4. All gap trials 9/20 and 10/10, reset origin differs, no proof safe state retention. Pairs legacy 6/10 and 1 other; cool 0/250 + release1/3 9/10 and 6 others; cool500/600/1000/1500 all releases 9/10 and 3 others; cool3000 7/10 and 2 others. Other hits are outside labelled window or duplicates, cannot distinguish without detailed timing; no final cooldown selected. Short 60s negatives all zero hits (Friday max .022 baseline, Nabu .094), cross-model negatives zero hits (Friday on Nabu peak .569, Nabu on Friday .284). Not a false-wake-rate certification.
+
+Source7 AUTO, native 48000/2, buffer9600; all stages Friday unsilenced, Google source1 session9 silenced=true in foreground lab (not stock-clock coexistence). Both client and stream AEC reported. Actual rate range48008..48258, no short/zero reads. Timestamp API status success 1233 total (539+270+193+231), accepted0, rejected1233, anchored0; cause unknown until raw framePosition/nanoTime and rejection reason captured. No true hardware latency measure. getActiveMicrophones reports one SPH1642HT5H_REV_B group0 index0, processed mapping 0..11; does not establish physical capsule count or actual channel geometry. PSS stage snapshots about30-49MB. Next preserve detail TSV before profiles overwrite, examine per-clip Friday distribution, then run profiles suite. Do not select production cooldown or source from core alone. 
