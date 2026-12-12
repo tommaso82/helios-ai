@@ -1,0 +1,55 @@
+# Audit Google Assistant / MediaShell — 12 dicembre 2026
+
+Stato: ricerca e osservazioni sul dispositivo, non integrazione implementata. Questo documento integra [audit hotword](AUDIT-GOOGLE-HOTWORD-STATE-2026-12-12.md), [specifica Google](SPEC-NATIVE-AUDIO-FRIDAY-2026-12-12.md), [specifica MT8167](SPEC-VENDOR-AUDIO-MT8167-FRIDAY-2026-12-12.md) e [handover audio](HANDOVER-AUDIO-2026-12-12.md). Le conclusioni statiche non sono prove di attivazione runtime. Convenzioni: R = output fisico dell'utente; S = riscontro statico verificabile; I = interpretazione; P = proposta; ? = non dimostrato.
+
+## 1. Materiali e riproducibilità
+
+LenovoCD-24502F, MT8167, Android 10 API 29, ARMv7, circa 1 GB RAM. MediaShell 1.56.285116 / versionCode 2851161, APK unico in /product/priv-app/com.google.android.apps.mediashell/. SHA256 ricalcolati sui quattro allegati del 12 dicembre:
+- mediashell.apk: 8ce279e52b7506baf204351b0b33b18724bf6849958d6442ff6f3b977fc07a40
+- libassistant.so: 3ea4247230041adacb8500367a3987af9059cfca2d78763b19d2d77b2b0a7f18 (13083872 byte)
+- libcast_shell_android.so: 83ca4fb1300259ca4f121f3a5fd814a843aa9ad9936fbcd69c2faa5a8d3292a7 (61407844 byte)
+- mediashell-package.txt: 1fd220fbbb5f5eae1f9106e24bdbaf9ae555f07e234ce2988499b8243198a440
+Le due librerie allegate sono identiche byte per byte alle entry lib/armeabi-v7a/ dell'APK. Non inserire APK/librerie proprietarie o dump privati in Git: conservare localmente e ricaricare se necessari. Gli altri APK e vendor-audio.zip sono documentati nei documenti precedenti ma non riesaminati qui. Recupero da Windows CMD: adb shell pm path com.google.android.apps.mediashell; adb pull del percorso restituito; tar -xf mediashell.apk lib/armeabi-v7a/libassistant.so lib/armeabi-v7a/libcast_shell_android.so; certutil -hashfile FILE SHA256. Per il dump: adb shell dumpsys package com.google.android.apps.mediashell. Usare readelf, strings -t x, LLVM objdump ARM Thumb, Androguard/Capstone secondo le specifiche pregresse. Offset file di stringa != indirizzo virtuale ELF != indirizzo runtime ASLR.
+
+## 2. Cattura e macchina a stati Google
+
+S, audit pregresso: AudioInput (com.google.android.apps.assistant.audio.AudioInput) Java usa AudioRecord, buffer diretti JNI, letture bloccanti nominali 20 ms, routing preferito, contatore frame e TIMEBASE_MONOTONIC. Factory Cast default device 15, 2 canali, 4 byte/campione, source DEFAULT; R stock client MIC 1 48k/2, encoding effettivo non certificato. Vedi specifica nativa §2 per offset DEX esatti: initialize 0x2f0c14, ReadBuffer 0x2f1290, updateTimestamp 0x2f164c, getInterpolatedTimestampUsecs 0x2f1468. Aggiornamento circa 250 ms, interpolazione primo frame, drift log 5 ms, non dimostrato controllo adattivo del resampler. Thread Android_Capture, possibile nice -16; non provati scheduling realtime o pinning.
+
+S, audit hotword precedente: ELF 0x639c38 distingue stato 0 hotword, 1 comando, 2 combinato; 0x635d44 transizioni, 0x5e57a0 ReturnToHotwordingState, 0x635034 NotifyEndOfSpeech. Reset candidato 0x6c67d8 -> 0x6c8948 -> 0x6c7294 -> 0x6cabbc -> 0x7ad13a -> 0x7b0f9c; dettagli e cautele nell'audit reset. Costante 600000 al veto secondario, non cooldown generale. Loopback/ECHO_REFERENCE e veto candidato: presenza statica, non prova del percorso attivo. Non assumere persistenza neurale Google né tempi di riarmo reali.
+
+Ricerca conversazionale supplementare: nel binario esistono START_OF_SPEECH, END_OF_UTTERANCE, NO_SPEECH, NO_RESPONSE, NORMAL_WITH_FOLLOW_ON, stati IDLE/LISTENING/THINKING/EXECUTING/TTS_PLAYING/ERROR_STATE e motivi NORMAL/TIMEOUT/BARGE_IN/COMMUNICATION_ERROR riportati durante l'audit. Gli ultimi simboli di stato non sono una mappa completa verificata del ciclo attivo. Punti annotati nelle sessioni precedenti, da riprodurre in disassemblato prima di usare come ingressi ABI: 0x84ac44 (gestore S3 endpointer), 0x84ac82/0x84ad3c (start/end), 0x84acca/0x84ad84 (ProcessEndpointerEvent), 0x527f52 (timeout inizio), 0x60234a (fine conversazione), 0x5e52ee/0x5e55cc (riapertura/timeout), 0x5f6524 (ASR/barge-in). SODA e Greco sono indizi di riconoscimento locale; non sappiamo quale endpointing sia attivo. Stringhe Assistant verificate (offset file): START_OF_SPEECH 0x1745b4, END_OF_UTTERANCE 0x199e39, mic_reopen_window_size 0x16fc9b, max_mic_reopen_requests 0x1b8b4e, Speech__eager_reopen_ms 0x1f00d6, DONT_REOPEN 0x192d58, reopen_mic_immediately 0x1eb51d, enable_limit_mic_reopen 0x18a3e8. Tempi effettivi non ricavati. Il principio da adottare è distinguere no speech da errore backend.
+
+## 3. Provider audio e WebRTC
+
+S: Cast contiene riferimenti a android_audio_input.cc, loopback_audio_input.cc, remixed_audio_input.cc, cast_processed_audio_input.cc (0x5b8573), audio_processing_module_wrapper_impl.cc (0x5d7825), processed_audio_input_provider_assistant.cc (0x5bb0a2), audio_publisher_assistant.cc (0x5bb04f), audio_input_delegate_assistant.cc, mic_failure_detector.cc, ambient_analyzer.cc. Offset file stringhe verificati dove indicati. AEC3 0x6ccf20, ResidualEchoDetector 0x58359d, SincResampler 0x5655ab, Agc2 0x510db6, WebRtcVad 0x67972a; Transient Suppressor riportato nelle analisi precedenti, non verificato qui sotto quella grafia. Non provano attivazione/configurazione sul clock. I: hardware -> Android capture e loopback -> processamento -> provider -> publisher -> Assistant; non tutti gli archi confermati. ChromeOS Chromium offre un precedente open source di PlatformApi/AudioInputProvider e osservatori; non è ABI garantita di MediaShell. Riferimenti di ricerca: https://chromium.googlesource.com/chromium/src/ ; https://webrtc.googlesource.com/src/ (modules/audio_processing, common_audio/vad). Nessun pin WebRTC ancora scelto.
+
+S: APK contiene anche libcast_assistant_1.0.so e libcast_external_audio_pipeline_1.0.so. Nomi GetVoiceTriggerDevice, GetWakeupSourceProvider, CreateMixerOutputStream, AddExternalLoopbackAudioObserver, IsSupported: audit precedente ha riportato stub (ritorno 0 o no-op), non contratto utilizzabile. NewLibassistantEntrypoint è punto di ingresso nativo riportato a ELF 0x4c4ad5 (Thumb); non una API pubblica; ricostruire ABI/lifetime prima di ogni tentativo. Non caricare libreria proprietaria in Friday.
+
+S: /tmp/capture-service a offset file Cast 0x8aa07c; riferimenti a AudioProcessingSettings, GetSupportedStreamInfo, SetAecConfig, GetAecMetrics, SetChannelSelection, SetCustomResampler, GetVolumeLevel, OpusPacket. R: /tmp e /tmp/capture-service non esistono sul clock, nessun servizio init corrispondente. Non perseguire come endpoint disponibile. Diagnostica statica /processaudio/aecdump (0x4d9b0e), ciccompensation, mutemic, resampler, selectmic, tuning: non provata esposizione runtime, non invocare.
+
+## 4. IPC realmente osservato
+
+R, ps: MediaShell PID 1594 UID u0_a48; privileged_process0 PID 1947 stesso UID; core 1614 u0_a44; oemapp 1225 system; audioserver 312 e HAL MediaTek PID 300. PID e inode sono specifici della sessione, non hardcoded. /proc/net/unix e /proc/PID/fd (17:39) incrociati:
+| socket (directory privata MediaShell) | inode listener | PID | FD |
+|---|---:|---:|---:|
+| assistant_to_cast_browser.socket | 28772 | 1594 | 162 |
+| assistant_to_cast_utility.socket | 29711 | 1947 | 82 |
+| libassist_grpc.socket | 28833 | 1947 | 128 |
+| libassist_audio_input.socket | 28834 | 1947 | 129 |
+| libassist_audio_output.socket | 28835 | 1947 | 130 |
+
+Connessioni input 28846 FD149 e 28665 FD163 entrambe nel PID1947; non provato che siano peer reciproci. Output 26572 FD150, gRPC 28837 FD144, 29732 FD147, 31748 FD190; browser 28843 FD238 PID1594, utility 28840 FD146 PID1947. Non leggere descrittori socket come file: non sono tap audio. Nessuna richiesta gRPC inviata.
+
+R: directory /data/data/com.google.android.apps.mediashell mode 0700, socket 0600, UID u0_a48, contesto privapp_data_file:s0:c512,c768. ADB e run-as Friday: Permission denied. Root tramite tool originale verificato uid=0 gid=0 context=u:r:kernel:s0; getenforce Permissive; listing riuscito. Non è stato alterato SELinux o alcun permesso. Tool package pl.mateusz.clockadbprobe; preservare insieme a launcher l.l, io.github.sds100.keymapper e rkr.simplekeyboard.inputmethod. Root non è requisito 0.5: per ripetere esclusivamente verifica diagnostica autorizzata usare il tool già presente, non integrare privilegi nel prodotto. Non archiviare token o credenziali.
+
+R: settings secure voice_recognition_service e voice_interaction_service vuoti; query-services android.speech.RecognitionService No services found; dumpsys voiceinteraction mEnableService false, no active implementation; dumpsys soundtrigger vuoto. Binder audio, audio_flinger, audio_policy, soundtrigger e media.sound_trigger_hw esistono; non prova DSP hotword disponibile. MediaShell ha CAPTURE_AUDIO_HOTWORD, CAPTURE_AUDIO_OUTPUT, MODIFY_AUDIO_ROUTING e RECORD_AUDIO concessi, a differenza di Friday normale per i primi tre. Il root ha dimostrato listing, non sottoscrizione PCM.
+
+## 5. Direzione del protocollo e limite
+
+S: grpc_audio_input_sender.cc in Cast (0x5cfb8e), grpc_audio_input_receiver.cc (0x1aca8b) e grpc_audio_input_service.cc (0x1da1c0) in Assistant; grpc_audio_output_receiver.cc Cast (0x5c2d76), grpc_audio_output_sender.cc Assistant (0x1e475d). StreamAudioInput e StreamAudioOutput presenti in entrambi. I: PCM da Cast a Libassistant, TTS da Libassistant a Cast. RPC bidirezionale non implica PCM ricevibile da terzi. Riferimenti ConversationService StartInteraction/StopInteraction/SendTextQuery, EnableListening, EnablePipelineAsrEvents, RecognitionEventHandlerInterface, ConversationStateEventHandlerInterface e SodaOutputEventHandlerInterface indicano contratto interno; non sono invocazioni verificate. Nessun SubscribeAudioInput/RegisterAudioObserver/GetProcessedAudio esplicito individuato nell'audit; assenza di nome non prova assenza di metodo.
+
+S: stringhe Assistant AddErasedAudioInputObserver 0x172e31, AddErasedRawAudioInputObserver 0x1eb2e8, RemoveErasedRawAudioInputObserver 0x1e4b9f; OnAudioBufferAvailable e AudioBufferMicReader compaiono più volte (prima occorrenza 0x17cbb2 e 0x17cb92); audio_streaming_adapter.cc prima corrispondenza 0x1cf911. Le stringhe non sono puntatori funzione. Gli osservatori sembrano C++ interni; nessuna API cross-process di osservazione accertata. Non iniettare o agganciarsi al processo stock, non tentare di consumarne il flusso o acquisire conversazioni Google. Decisione utente: passare a 0.5 autonoma, ispirata all'architettura Google, senza dipendenze proprietarie. Reverse engineering ulteriormente opzionale e offline.
+
+## 6. Risultato e limiti
+
+Abbiamo dimostrato separazione di processi/IPC, identificato componenti e privilegi, non la fattibilità del riuso diretto. La 0.5 replica il principio (producer persistente, osservatori locali, separazione stato hotword/conversazione, DSP modulare) con API pubbliche e codice open source. Nessun firmware, APK stock, socket, SELinux, permesso o processo Google modificato durante questa ricerca. Vedi [specifica 0.5](SPEC-ALPHA-0.5.0-PERSISTENT-AUDIO.md) e [checkpoint fisico 0.4.3](CHECKPOINT-ALPHA-0.4.3-2026-12-12.md).
