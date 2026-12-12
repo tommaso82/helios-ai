@@ -34,3 +34,6 @@ Nessun clear-data/uninstall vendor.
 
 Recuperare per analisi con adb pull e adb shell dumpsys package PACKAGE. Registrare SHA256. APK, dump completi, token e dati personali fuori dal Git pubblico. Analisi precedente riportava libassistant.so, libcast_shell_android.so, assistant.api.AlarmTimerService/MediaService/ClientAudioService, socket libassist_grpc.socket, assistant_to_cast_browser.socket, assistant_to_cast_utility.socket; local HTTP8008 rispondeva403, HTTPS8443 401: non aggirare auth. Non assumere che queste interfacce siano API pubbliche. Dettagli provati nei documenti Research. dumpsys soundtrigger vuoto, voiceinteraction mEnableService false, nessun soundtrigger HAL file osservato; non prova assenza DSP assoluta.
 AudioFlinger: Google mic continuo 48k stereo, richieste app mono16k; AdaptiveDecimator Helios affronta sample flood. Google force-stop riparte automaticamente. Non disabilitare.
+
+## Inventario verificato 12 dicembre
+Vedi [VENDOR-APK-INVENTORY.md](VENDOR-APK-INVENTORY.md): APK riaperti, SHA-256, dimensioni, DEX, librerie, package dump. Il package updater compare nei dump come aggiornato, ma il suo APK non è uno dei quattro analizzati. Nessun binario proprietario pubblicato.

@@ -1,6 +1,6 @@
 # Friday Alpha 0.3 — Audio Lab
 
-Version 0.3-alpha/code50, branch alpha-0.3 from 749d5e5f68b5463352f7b05b54e41a01dbf175e3. Prior Alpha0.2 remains unchanged. Physical test pending. Purpose: experimentally resolve Android recording policy without modifying stock firmware.
+Version 0.3-alpha/code50, branch alpha-0.3 from 749d5e5f68b5463352f7b05b54e41a01dbf175e3. Prior Alpha0.2 remains unchanged. Build succeeded and physical testing performed; see checkpoint linked below. Purpose: experimentally resolve Android recording policy without modifying stock firmware.
 
 ## Evidence and design
 0.1/0.2: stock Google clock foreground can silence Friday while its service lives; confirmed dumpsys. Vendor hotword setter OFF transiently works but state reverts ON. Google microphone unmuted announcement reported; source of restoration unproved. Upstream Helios only runs wake while its own Activity is resumed; it initially used source7 successfully, later source7 sample rate became jittery around 90k/s while source6 was steadier 96k/s. See upstream artifacts/wakeword-microphone-20260915.md. No claim that source7 will resolve this firmware's policy. Android privacy-sensitive source7 is the experimental candidate.
@@ -15,3 +15,6 @@ Logs: wake capture_started requested_source/actual/session/routing, capture_poli
 3. Collect adb logcat -d -s HeliosAlpha | findstr /i "capture_started capture_policy rms Attivato microphone_started microphone_released". Check whether policy is false in both phases, measured raw rate, factor, output intelligibility. Source7 may monopolize mic and prevent original Ok Google; confirm stock audio/clock remain usable. Physical mute must remain respected.
 4. Stop Friday after tests to release mic and verify original Ok Google. Restore original hotword flag if previously changed. Alarm/timer tests deferred until wake/capture reliable. No reliance on experimental alarms.
 Build result and physical results must be recorded separately.
+
+## Final checkpoint
+Build 48917344496 success; APK artifact 16590968897. See [SESSION-2026-12-12.md](SESSION-2026-12-12.md) for controlled evidence, full observed rate/RMS table, unknowns, next experiments. No source changes after code commit aabcff07f0469113b5c0b17a4328989baf4b1f47.

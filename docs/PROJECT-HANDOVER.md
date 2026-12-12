@@ -1,6 +1,6 @@
 # Friday / Helios AI — passaggio di consegne autonomo
 
-Data: 2026-12-12. Baseline: utente ha installato Alpha 0.1; nessun esito della nuova app ancora fornito.
+Data: 2026-12-12. Documento storico; il checkpoint corrente è [SESSION-2026-12-12.md](SESSION-2026-12-12.md), con Alpha 0.3 compilata/installata e test fisici. Per i binari stock vedere [VENDOR-APK-INVENTORY.md](VENDOR-APK-INVENTORY.md).
 
 ## 1. Obiettivo
 Lenovo Smart Clock 2, firmware stock, quadranti e motori sveglia/timer/volume originali. Una sola app Friday usa microWakeWord locale e Gemini Live API diretta. Il vecchio Ok Google può convivere; in futuro valutare disattivazione della sola hotword, mai spegnere MediaShell. Nessun HA o VPS. Touch, speaker e microfono originali. Nessun bootloader unlock, flash o reset. RAM 1 GB: limitare dipendenze, acquisizioni audio e modelli. Nessuna base ricarica presente: niente test dock/LED. Hey Friday è scelta esplicita dell'utente; fallback Nabu. Utente preferisce prima discutere, poi implementare su GitHub, senza sorgenti completi in chat; accorpare build e dare nomi esatti dei pulsanti.
@@ -118,3 +118,6 @@ User installed 0.2. PID12123 survives stock clock transition. Native hotword set
 
 ## Alpha 0.3 Audio Lab
 See [ALPHA-0.3.md](ALPHA-0.3.md). Source6/7 experiment with independent capture selections plus MIC/UNPROCESSED/DEFAULT controls. Alpha0.2 frozen. No physical result yet.
+
+## Fine sessione
+Il checkpoint notturno prevale su ogni stato storico 'pending' sopra. Non iniziare una nuova build senza concordare la prova. Vedere SESSION-2026-12-12.md e VENDOR-APK-INVENTORY.md.

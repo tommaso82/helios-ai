@@ -102,3 +102,6 @@ Interpret external as Google's cloud Live API called from the Android app (as al
 Native timer creation, duration/remaining decoding, recurring alarms, enable/delete/snooze/stop alarm verification, Cast transport and metadata, media launch (radio/Spotify/YouTube), brightness writes/mode semantics, night mode, selectable validated microWakeWord models, autostart, barge-in. No charging base testing without hardware. For a useful fully voice-controlled timer, creation is a separate high-priority feature, not yet available. For production, prioritize callback stability above feature breadth.
 
 No application source changed by this documentation; no new APK required.
+
+## Checkpoint successivo
+[Inventario APK verificato](VENDOR-APK-INVENTORY.md) e [risultati fisici Alpha 0.3](SESSION-2026-12-12.md). Le transazioni hotword 5/6 sono state effettivamente provate in 0.2, OFF temporaneo poi ON; non risolta acquisizione. Il nuovo approccio source7 ha mostrato entrambe le sessioni non silenziate, wake non affidabile. Non confondere con prova della stabilità timed.
