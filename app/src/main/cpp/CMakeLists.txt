@@ -285,7 +285,7 @@ add_library(friday_fvad STATIC
     ${friday_fvad_source_SOURCE_DIR}/src/fvad.c
 )
 target_include_directories(friday_fvad PUBLIC ${friday_fvad_source_SOURCE_DIR}/include)
-set_target_properties(friday_fvad PROPERTIES POSITION_INDEPENDENT_CODE ON C_STANDARD 99 C_STANDARD_REQUIRED ON)
+set_target_properties(friday_fvad PROPERTIES POSITION_INDEPENDENT_CODE ON C_STANDARD 11 C_STANDARD_REQUIRED ON)
 
 add_library(${CMAKE_PROJECT_NAME} SHARED
     MicroWakeWord_jni.cpp

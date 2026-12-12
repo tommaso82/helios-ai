@@ -73,7 +73,7 @@ jobs:
           cmp "$fvad/LICENSE" app/src/main/assets/licenses/libfvad-LICENSE.txt
           cmp "$fvad/PATENTS" app/src/main/assets/licenses/libfvad-PATENTS.txt
           cmp "$fvad/AUTHORS" app/src/main/assets/licenses/libfvad-AUTHORS.txt
-          cc -std=c99 -O2 -I "$fvad/include" -I "$fvad/src" \
+          cc -std=c11 -O2 -I "$fvad/include" -I "$fvad/src" \
             "$fvad/src/fvad.c" "$fvad/src/signal_processing/"*.c "$fvad/src/vad/"*.c \
             app/src/test/native/fvad_smoke.c -o "$RUNNER_TEMP/fvad-smoke"
           "$RUNNER_TEMP/fvad-smoke"

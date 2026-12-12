@@ -26,3 +26,7 @@ Procedura: Ferma; Native/MIX/source7, persistent ON, rapid ON, effects AUTO, cue
 ## Limiti aperti
 
 M1/M2 e VAD M3 anticipato: implementazione candidata, non validata fisicamente. M4 AEC3/NS/AGC avanzati e full duplex non implementati. Timestamp hardware negativo invariato; root e gRPC privati non usati. Test automatici coprono ring/gate/framing, non tutte le race o acustica. Connection setup >2s può abortire (anziché perdere PCM), beep può coprire parola, 15s response deadline può essere insufficiente per alcune richieste. Nessuna dimostrazione di coesistenza universale. Prossimo passo: verificare CI, correggere eventuali errori build, poi test fisico Nabu/silenzio.
+
+## Correzione build 1
+
+Run 49002611171, job 150722651919: NDK Clang ARMv7 ha interrotto la compilazione di libfvad in spl_inl.h:42; common.h:20 definisce RTC_COMPILE_ASSERT tramite static_assert di <assert.h>. Il target era erroneamente C99. Corretto a C11 solo friday_fvad e smoke test host; pin libfvad invariato, nessuna modifica algoritmica, nessuna disabilitazione assert. Nuova CI da verificare. La prima run non ha prodotto APK.
