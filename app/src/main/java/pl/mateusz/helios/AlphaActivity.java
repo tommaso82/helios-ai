@@ -22,7 +22,7 @@ public final class AlphaActivity extends Activity {
         super.onCreate(b);
         ScrollView scroll=new ScrollView(this);
         LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(16,12,16,12);scroll.addView(l);
-        TextView title=new TextView(this);title.setText("Friday · Alpha 0.3 Audio Lab");title.setTextSize(24);l.addView(title);
+        TextView title=new TextView(this);title.setText("Friday · Alpha 0.4 · Prova wake");title.setTextSize(24);l.addView(title);
         status=new TextView(this);l.addView(status);
         key=new EditText(this);key.setSingleLine();key.setHint("Chiave API Gemini");key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);key.setText(AlphaPrefs.key(this));l.addView(key);
         model=new EditText(this);model.setSingleLine();model.setHint("Modello Gemini Live");model.setText(AlphaPrefs.model(this));l.addView(model);
@@ -42,6 +42,16 @@ public final class AlphaActivity extends Activity {
         timed=new CheckBox(this);timed.setText("Sveglie e timer sperimentali (possibili crash UI Google)");timed.setChecked(AlphaPrefs.timed(this));l.addView(timed);
         LinearLayout row=new LinearLayout(this);l.addView(row);
         button(row,"Avvia",v->start("start"));button(row,"Parla ora",v->start("talk"));button(row,"Ferma",v->{stopService(new Intent(this,AlphaVoiceService.class));status.setText("Arresto richiesto");});
+        LinearLayout trialRow=new LinearLayout(this);l.addView(trialRow);
+        button(trialRow,"Prova wake locale",v->{
+            if (AlphaVoiceService.running) { status.setText("Premi Ferma, poi Prova wake locale."); return; }
+            AlphaPrefs.get(this).edit().putString("wake",wake.getSelectedItemPosition()==0?"friday":"nabu")
+                .putInt("wake_source",AudioSourceOptions.at(wakeSource.getSelectedItemPosition())).apply();
+            requestMic("trial");
+        });
+        TextView trialHelp=new TextView(this);
+        trialHelp.setText("Prova locale: apri Orologio Google entro 10 s. Dopo 5 s di silenzio, pronuncia la frase una volta ogni 5 s per cinque volte. Aggiorna stato per il risultato.");
+        l.addView(trialHelp);
         LinearLayout other=new LinearLayout(this);l.addView(other);
         button(other,"Orologio Google",v->home());button(other,"Aggiorna stato",v->refresh());
         google=new TextView(this);google.setText("Ok Google: stato da leggere");l.addView(google);
@@ -59,7 +69,7 @@ public final class AlphaActivity extends Activity {
     }
     private void button(LinearLayout row,String name,View.OnClickListener action){Button b=new Button(this);b.setText(name);b.setAllCaps(false);b.setOnClickListener(action);row.addView(b,new LinearLayout.LayoutParams(0,-2,1));}
     @Override protected void onResume(){super.onResume();if(status!=null)refresh();}
-    private void refresh(){status.setText((AlphaVoiceService.running?AlphaVoiceService.status:"Assistente fermo")+"\nSorgenti salvate: wake "+AlphaPrefs.wakeSource(this)+" / Gemini "+AlphaPrefs.liveSource(this));}
+    private void refresh(){status.setText((AlphaVoiceService.running?AlphaVoiceService.status:"Assistente fermo")+"\nSorgenti salvate: wake "+AlphaPrefs.wakeSource(this)+" / Gemini "+AlphaPrefs.liveSource(this)+"\n"+AlphaPrefs.get(this).getString("trial_result",""));}
     private void hotword(Boolean desired,boolean restore){
         if(!hotwordBusy.compareAndSet(false,true)){google.setText("Ok Google: operazione in corso");return;}
         google.setText("Ok Google: verifica in corso…");
@@ -91,6 +101,9 @@ public final class AlphaActivity extends Activity {
     }
     private void saveAndStart(String action){
         AlphaPrefs.get(this).edit().putString("key",key.getText().toString().trim()).putString("model",model.getText().toString().trim()).putString("wake",wake.getSelectedItemPosition()==0?"friday":"nabu").putString("voice",GeminiProtocol.VOICES[voice.getSelectedItemPosition()]).putBoolean("timed",timed.isChecked()).putInt("wake_source",AudioSourceOptions.at(wakeSource.getSelectedItemPosition())).putInt("live_source",AudioSourceOptions.at(liveSource.getSelectedItemPosition())).apply();
+        requestMic(action);
+    }
+    private void requestMic(String action){
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){pending=action;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},1);return;}
         dispatch(action);
     }

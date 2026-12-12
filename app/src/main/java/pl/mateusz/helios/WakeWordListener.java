@@ -53,6 +53,10 @@ final class WakeWordListener {
         return listen(context,ready,diagnostics,selected,policy,AudioSourceOptions.DEFAULT);
     }
     boolean listen(Context context,Runnable ready,java.util.function.Consumer<String> diagnostics,String selected,java.util.function.Consumer<Boolean> policy,int source) throws Exception {
+        return listen(context, ready, diagnostics, selected, policy, source, null);
+    }
+    boolean listen(Context context, Runnable ready, java.util.function.Consumer<String> diagnostics,
+            String selected, java.util.function.Consumer<Boolean> policy, int source, WakeTrial trial) throws Exception {
         int captureSource=AudioSourceOptions.sanitize(source);
         boolean friday="friday".equals(selected);
         AudioRecord recorder=null;
@@ -85,6 +89,7 @@ final class WakeWordListener {
             if(recorder.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException("Microphone not recording");
             if(diagnostics!=null)diagnostics.accept("capture_started requested_source="+captureSource+" source="+recorder.getAudioSource()+" session="+recorder.getAudioSessionId()+" routed="+routed(recorder));
             ready.run();
+            if (trial != null) trial.start(SystemClock.elapsedRealtime());
             // Since 2026-09-15 this HAL delivers ~6x the requested rate regardless of format; the decimator measures the true
             // rate and downsamples back to 16 kHz (artifacts/wakeword-microphone-20260915.md). ponytail: remove with the HAL fix.
             AdaptiveDecimator decimator=new AdaptiveDecimator(16000,1500);
@@ -94,6 +99,7 @@ final class WakeWordListener {
             long nextMuteCheck=0;String lastSilenced="unknown";
             while(!stopped){
                 long checkAt=SystemClock.elapsedRealtime();
+                if (trial != null && trial.advance(checkAt)) return false;
                 if(checkAt>=nextMuteCheck){
                     nextMuteCheck=checkAt+500;if(audio.isMicrophoneMute())return false;
                     String silenced=clientSilenced(recorder);
@@ -115,7 +121,12 @@ final class WakeWordListener {
                 if(offset==frame.length){
                     for(short sample:frame){energy+=(double)sample*sample;if(Math.abs(sample)>peak)peak=Math.abs(sample);}
                     frames++;
-                    if(MicroWakeWord.nativeProcessAudio(engine,frame))return !stopped;
+                    boolean detected = MicroWakeWord.nativeProcessAudio(engine, frame);
+                    if (trial != null) {
+                        trial.frame(frame, MicroWakeWord.nativeLastWindowMean(engine), detected, lastSilenced, decimator.factor());
+                    } else if (detected) {
+                        return !stopped;
+                    }
                     offset=0;
                     long now=SystemClock.elapsedRealtime();
                     if(diagnostics!=null&&now-lastReport>=15_000){

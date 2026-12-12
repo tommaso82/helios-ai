@@ -18,6 +18,7 @@ public final class AlphaVoiceService extends Service {
     private volatile WakeWordListener wake;
     private volatile GeminiLiveClient voice;
     private Thread loop;
+    private boolean trialMode;
     private PowerManager.WakeLock lock;
     @Override public void onCreate(){
         super.onCreate();
@@ -37,6 +38,17 @@ public final class AlphaVoiceService extends Service {
     @Override public int onStartCommand(Intent intent,int flags,int id){
         String action=intent==null?"":intent.getAction();
         if("stop".equals(action)){stopSelf();return START_NOT_STICKY;}
+        if ("trial".equals(action)) {
+            if (loop == null) {
+                trialMode = true;
+                loop = new Thread(() -> {
+                    synchronized (WORKER_LOCK) { if (!stopped) runTrial(); }
+                }, "friday-wake-trial");
+                loop.start();
+            }
+            return START_NOT_STICKY;
+        }
+        if (trialMode) return START_NOT_STICKY;
         if(AlphaPrefs.key(this).isEmpty()){stopSelf();return START_NOT_STICKY;}
         if("talk".equals(action)){
             if(voice!=null)return START_NOT_STICKY;
@@ -45,6 +57,29 @@ public final class AlphaVoiceService extends Service {
         else if(loop!=null){WakeWordListener w=wake;if(w!=null)w.stop();}
         if(loop==null){loop=new Thread(()->{synchronized(WORKER_LOCK){if(!stopped)work();}},"friday-voice");loop.start();}
         return START_NOT_STICKY;
+    }
+    private void runTrial() {
+        String model = AlphaPrefs.wake(this);
+        int source = AlphaPrefs.wakeSource(this);
+        WakeTrial trial = new WakeTrial(line -> Log.i("HeliosAlpha", "trial " + line));
+        String result = "Prova interrotta";
+        try {
+            WakeWordListener listener = new WakeWordListener();
+            wake = listener;
+            if (stopped) return;
+            state("Prova locale · " + AlphaPrefs.wakeLabel(this) + " · src " + source);
+            listener.listen(this, () -> {}, line -> Log.i("HeliosAlpha", "trial " + line),
+                model, null, source, trial);
+            result = trial.result();
+        } catch (Exception | LinkageError error) {
+            result = "Errore prova: " + error.getClass().getSimpleName();
+        } finally {
+            wake = null;
+            String summary = AlphaPrefs.wakeLabel(this) + " · src " + source + " · " + result;
+            AlphaPrefs.get(this).edit().putString("trial_result", summary).apply();
+            Log.i("HeliosAlpha", "trial result " + summary);
+            if (!stopped) stopSelf();
+        }
     }
     private void work(){
         AudioManager audio=(AudioManager)getSystemService(Context.AUDIO_SERVICE);

@@ -1,23 +1,11 @@
-# Friday / Helios AI — ripartire da qui
+# Friday Alpha 0.4 · prova della parola di attivazione
 
-**Ultimo checkpoint: 12 dicembre 2026, circa 03:23.** Alpha 0.3 Audio Lab compilata e installata, sorgente 7 consente acquisizione simultanea non silenziata; wake ancora intermittente. Nessuna Alpha 0.4 avviata. Leggere innanzitutto il checkpoint notturno. La causa esatta del segnale debole non è stabilita.
+Dalla 0.3 è stata aggiunta una prova locale con lo stesso modello, sorgente e percorso di cattura dell'assistente. Il motore ARMv7 è ricompilato dai sorgenti microWakeWord di Home Assistant Android al commit bdf91410ee54bf3a2baf698af5c071c5cbac4ea2, con un accesso in sola lettura alla media usata per la rilevazione. Le soglie normali sono 0,66 per Hey Friday e 0,85 per Okay Nabu. Internamente il motore quantizza la soglia su 255 livelli e applica il proprio periodo di riarmo.
 
-## Documentazione corrente
-1. [Checkpoint fine sessione — risultati fisici e prossimi passi](docs/SESSION-2026-12-12.md)
-2. [Inventario APK originali — SHA-256, DEX, servizi, riscontri](docs/VENDOR-APK-INVENTORY.md)
-3. [Alpha 0.3 Audio Lab](docs/ALPHA-0.3.md)
-4. [Passaggio di consegne storico](docs/PROJECT-HANDOVER.md)
-5. [Accesso hardware](docs/HARDWARE-ACCESS.md)
-6. [Native bridge research](docs/NATIVE-BRIDGE-RESEARCH.md)
-7. [Alpha 0.2](docs/ALPHA-0.2.md), [Alpha 0.1](docs/ALPHA-0.1.md)
-8. [Piano di test](docs/VALIDATION-PLAN.md)
+1. Premi **Ferma** se l'assistente è attivo. Seleziona **Hey Friday** e sorgente wake **7**. La prova funziona senza chiave Gemini.
+2. Avvia `adb logcat -v time -s HeliosAlpha`. Premi **Prova wake locale** e poi **Orologio Google**. Il test concede 10 secondi per passare al quadrante, poi misura 5 secondi di silenzio.
+3. Per ogni riga `trial begin call1` fino a `call5`, pronuncia la frase una volta all'inizio della finestra di cinque secondi. Il rilevatore registra anche le attivazioni durante il silenzio. Nessun audio viene salvato o inviato e nessuna conversazione viene avviata.
+4. Dopo circa 40 secondi la prova libera il microfono. In Friday premi **Aggiorna stato**. Per l'analisi bastano le righe `trial end` e `trial result`. Ogni finestra riporta il massimo della media mobile del modello prima del reset, il livello RMS massimo su 100 ms, il picco PCM, i frame silenziati e le attivazioni effettive. `n/d` indica assenza di inferenze. Le righe `trial level` consentono un esame più dettagliato.
+5. **Avvia** riattiva l'assistente normale. Se la firma debug del runner differisce da quella installata, Android rifiuta l'aggiornamento. Rimuovere Friday cancella le sue preferenze e la chiave inserita.
 
-## Risorse
-- [Codice 0.3](https://github.com/tommaso82/helios-ai/tree/aabcff07f0469113b5c0b17a4328989baf4b1f47)
-- [Build 0.3 riuscita](https://github.com/tommaso82/helios-ai/actions/runs/48917344496)
-- [APK ZIP 0.3](https://github.com/tommaso82/helios-ai/actions/runs/48917344496/artifacts/16590968897)
-- [Probe](https://github.com/tommaso82/helios-ai/tree/native-bridge-probe)
-- [Gemini Live](https://github.com/tommaso82/helios-ai/tree/gemini-live)
-- [Upstream](https://github.com/SychPL/helios)
-
-Firmware e HOME originali intatti. Non disabilitare MediaShell. Nessun APK proprietario, chiave, token o dato di rete privato nel repository. Distinguere prove fisiche, build, analisi statica e ipotesi. Prima discutere, poi implementare su GitHub senza incollare codice in chat; accorpare build. Priorità: wake e audio con quadrante stock, poi stabilità bridge nativo. Non usare sveglie sperimentali come unica sveglia. 
+[Checkpoint fisico della 0.3](docs/SESSION-2026-12-12.md). La validazione sul clock della 0.4 resta da eseguire.
