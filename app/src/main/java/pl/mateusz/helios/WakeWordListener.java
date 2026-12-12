@@ -62,7 +62,8 @@ final class WakeWordListener {
     private boolean listenInternal(Context context,Runnable ready,java.util.function.Consumer<String> diagnostics,
             String selected,java.util.function.Consumer<Boolean> policy,int source,WakeTrial trial,int profile) throws Exception {
         int captureSource=AudioSourceOptions.sanitize(source);
-        boolean friday="friday".equals(selected);
+        String asset=WakeOptions.asset(selected);
+        int window=WakeOptions.window(selected);
         AudioRecord recorder=null;
         long engine=0;
         WakeEffects effects=null;
@@ -73,20 +74,20 @@ final class WakeWordListener {
         try {
             if(stopped)return false;
             System.loadLibrary("microwakeword");
-            try(InputStream in=context.getAssets().open(friday?"wakeword/hey_friday.b64":"wakeword/okay_nabu.tflite");
+            try(InputStream in=context.getAssets().open(asset);
                 ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] bytes=new byte[8192];int n;
                 while((n=in.read(bytes))!=-1)out.write(bytes,0,n);
-                byte[] data=out.toByteArray();if(friday)data=android.util.Base64.decode(data,android.util.Base64.DEFAULT);
+                byte[] data=out.toByteArray();if(asset.endsWith(".b64"))data=android.util.Base64.decode(data,android.util.Base64.DEFAULT);
                 model=ByteBuffer.allocateDirect(data.length);model.put(data);model.rewind();
             }
             if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
                 throw new SecurityException("Microphone permission required");
             if(profile!=WakeCaptureOptions.LEGACY)
                 return new RealtimeWakeCapture(context,()->stopped,ready,diagnostics,policy,trial,captureSource,profile,
-                    AlphaPrefs.wakeChannel(context),model,cutoff,friday?10:5).listen(selected);
+                    AlphaPrefs.wakeChannel(context),model,cutoff,window).listen(selected);
             if(diagnostics!=null)diagnostics.accept("capture_profile legacy; diagnostic reference only");
-            engine=MicroWakeWord.nativeCreate(model,16000,10,cutoff,friday?10:5);
+            engine=MicroWakeWord.nativeCreate(model,16000,10,cutoff,window);
             if(engine==0)throw new IllegalStateException("Wake-word engine unavailable");
             if(stopped)return false;
             int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
