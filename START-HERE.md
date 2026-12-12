@@ -1,3 +1,6 @@
+## Checkpoint audit esteso funzioni dispositivo (12 dicembre 2026)
+[Audit capacità native, Cast, luminosità, callback e piano collaudo](docs/AUDIT-DEVICE-CAPABILITIES-2026-12-12.md). Stato reale 0.5.1 verificato nei sorgenti, nuova mappa Binder, impostazioni sveglia, cleanup callback su morte Binder. Timer create ancora non dimostrato. Nessun codice app modificato. Leggere prima di implementare nuove funzioni.
+
 ## Checkpoint integrazione timed (12 dicembre 2026)
 [Audit DEX sveglie/timer e promemoria follow-up](docs/AUDIT-TIMED-NATIVE-2026-12-12.md) — nuovo schema statico ricorrenze/edit/skip e timer duration/deadline, contratto callback verificato; nessun codice modificato. Leggere prima di toccare il bridge. Follow-up audio spurio segnalato, rinviato.
 
