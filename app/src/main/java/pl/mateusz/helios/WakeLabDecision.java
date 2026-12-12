@@ -16,7 +16,9 @@ final class WakeLabDecision {
             int ms=(i+1)*10;
             sum+=v-ring[pos];ring[pos]=v;pos=(pos+1)%window;
             if(v<cutoff)below=Math.min(100,below+1);
-            if(last>=0)release=v<cutoff?Math.min(releaseCount,release+1):0;
+            // Once a full low-score run has occurred, latch release until the next hit.
+            // Otherwise a high score erases release precisely when a new hit is possible.
+            if(last>=0&&release<releaseCount)release=v<cutoff?release+1:0;
             boolean armed=legacy?below>=100:ms>=warmMs&&(last<0||(ms-last>=coolMs&&release>=releaseCount));
             if(armed&&sum>cutoff*window){
                 hits.add(ms);last=ms;release=0;

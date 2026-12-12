@@ -17,6 +17,15 @@ public class WakeLabDecisionTest {
         assertArrayEquals(new int[]{30,60,100},WakeLabDecision.hits(x,1,.66f,30,30,2,false));
         assertArrayEquals(new int[]{30,100},WakeLabDecision.hits(x,1,.66f,30,70,2,false));
     }
+    @Test public void interruptedReleaseAndLatch(){
+        int[] x={255,0,255,0,0,255,255,255,0,0,255};
+        assertArrayEquals(new int[]{10,60,110},WakeLabDecision.hits(x,1,.66f,0,0,2,false));
+        assertArrayEquals(new int[]{10,80},WakeLabDecision.hits(x,1,.66f,0,70,2,false));
+    }
+    @Test public void noReleaseDuringSustainedHigh(){
+        assertArrayEquals(new int[]{10},WakeLabDecision.hits(new int[]{255,255,255,255},1,.66f,0,0,1,false));
+        assertArrayEquals(new int[]{10,20,30,40},WakeLabDecision.hits(new int[]{255,255,255,255},1,.66f,0,0,0,false));
+    }
     @Test public void emptyInferenceDoesNotCount(){
         assertArrayEquals(new int[]{40},WakeLabDecision.hits(new int[]{-1,255,-1,255},1,.66f,40,0,0,false));
         assertEquals(2,WakeLabDecision.count(new int[]{-1,255,-1,0}));
