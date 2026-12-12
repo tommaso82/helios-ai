@@ -1,0 +1,83 @@
+# Friday / Helios AI — passaggio di consegne autonomo
+
+Data: 2026-12-12. Baseline: utente ha installato Alpha 0.1; nessun esito della nuova app ancora fornito.
+
+## 1. Obiettivo
+Lenovo Smart Clock 2, firmware stock, quadranti e motori sveglia/timer/volume originali. Una sola app Friday usa microWakeWord locale e Gemini Live API diretta. Il vecchio Ok Google può convivere; in futuro valutare disattivazione della sola hotword, mai spegnere MediaShell. Nessun HA o VPS. Touch, speaker e microfono originali. Nessun bootloader unlock, flash o reset. RAM 1 GB: limitare dipendenze, acquisizioni audio e modelli. Nessuna base ricarica presente: niente test dock/LED. Hey Friday è scelta esplicita dell'utente; fallback Nabu. Utente preferisce prima discutere, poi implementare su GitHub, senza sorgenti completi in chat; accorpare build e dare nomi esatti dei pulsanti.
+
+## 2. Storia Git e snapshot
+Repository tommaso82/helios-ai (pubblico), fork SychPL/helios.
+- main: 7033db6064cc19e5e7fb981413865a5f443e8f0a, upstream intatto.
+- gemini-live: 204103b69bc40115494e44b0e29b31f6f0df8dc9, primo prototipo Gemini verificato.
+- f05175739fdca43383060df6e68a626105b1c129: cache SDK/Gradle.
+- 276b3133c6a344205d7f1be7a348648e9bfc5cc2: doc MVP.
+- native-bridge-probe: 315d35e8e0a3256f89ab38e9acc7f0d61477720d (0.1), 5db0b0169381d3e8ae84ff730b1138b10d2a47f9 (0.2), 41abdcfd739ef11e6c2a3f7e75ff9e472df60d73 (0.3), 9df0b4535bbb9114ce33906c840d1000b3204c50 (0.3.1), 2cafcc15c9315548eab841b1b5516d9f1349aa11 (ricerca documentata).
+- alpha-0.1: 0bae5a15c7d3151a08e8102c56e0387d6f62093b, prima app integrata. Sviluppare su questo ramo o derivato. Probe è albero autonomo, non fare merge integrale. I branch precedenti sono punti di recupero. [skip ci] per doc-only.
+
+## 3. Cronologia e decisioni
+1. Accesso browser/mini launcher, SmartClock2Tool, ADB. Vedi Hardware Access. Bootloader bloccato, nessun flash.
+2. JARVIS-Voice-Assistant (tajim879/JARVIS-Voice-Assistant, com.jarvis.assistant): v8 enrollment fallito (audio troppo breve); v6 conversazione riuscita ma sospetto autoascolto. Analisi precedente v6: VOICE_COMMUNICATION, AEC/NS/AGC best effort; mancata riapplicazione effetti in recovery; coda software vuota non implica hardware playback terminato; possibile ripartenza mic troppo presto. Nesso non provato. Scartato.
+3. mdmaher-arc/gemini-live-client v1.0.1, com.geminilive.client: ascolto breve poi chiusura; modelli hardcoded obsoleti nella versione esaminata. Scartato.
+4. Helios v0.21.0 upstream: Java API27+, costruito per Lenovo, microWakeWord locale e HA. Riuso audio Lenovo e JNI ARMv7, non backend HA.
+5. Primo Gemini Live app pl.mateusz.helios.ai: chiave AI Studio personale, modello editabile, WebSocket diretto, half duplex. Utente confermò conversazione funzionante. Nabu non gradito. Non verificata convivenza permanente o wake in background. App rimossa per test puliti.
+6. Analisi APK vendor (non pubblicati): MediaShell, Assistant Launcher, Assistant Core e OEM. Accesso Binder ordinario riuscito; v0.2 sveglia e volumi, v0.3 callback, v0.3.1 correzione parser (status==0 errato), lettura e mutazioni timer/sveglia. Vedere copia locale Research per dettaglio transazioni e schema. I risultati storici non sono una nuova decompilazione indipendente.
+7. Crash UI Google, isolamento parziale. Utente ha chiesto di interrompere ripetizioni dei test sveglia e procedere. Non assumere risoluzione.
+8. Hey Friday recuperato da sorgente community con manifest, modello e licenza. Integrato Alpha su gemini-live. APK compilato e installazione confermata.
+
+## 4. Evidenze fisiche precedenti
+- Tutti i sei servizi Binder connessi da normale UID.
+- Media volume 78→richiesta 73→73→78. Alarm volume 46→richiesta 41→40→45: scostamento di un punto; quantizzazione ipotizzata, non provata.
+- Core brightness int 0/1 e double 8.87,19.84,0; Android raw 3,11,1. Significato scala/modo non stabilito. Hotword stock tx5=1.
+- Creazione sveglia 01:58 del 12/12/2026, confermata lista nativa. Disabilita: stato 1→4. Riabilitazione, snooze, elimina non confermati conclusivamente. Stop: callback e lista poi vuota, ma crash durante prova.
+- Timer creato da Google: stesso ID, pausa stato1→2, ripresa2→1, elimina count1→0. Creazione timer non verificata, durata residua non decodificata.
+- LIST correlata: result field2=1; response shape 1/2:7,2/0,7/2:143 con eventi; ALARMS 1/2:66,7/2:11; TIMERS 1/2:53 in esecuzione, 1/2:50 in pausa; lista timer vuota shape vuota, lista sveglie vuota ha metadata 7/2:11. Campo 2 enum non provato; non equiparare ack a successo. Opaque native IDs, hash solo riferimento.
+- Media keys Android 126 PLAY e 86 STOP dispatchati, effetto non confermato; non è controllo Cast nativo.
+- OEM max output80, mic sensitivity -29 (unità non note), base LED0. Nessuna scrittura dock.
+- Gemini prima APK funzionante per voce; Alpha e Hey Friday ancora da testare.
+
+## 5. Incidenti e mitigazione
+12 dicembre: MediaShell main thread 01:45:00 e 01:58:58, ClockFaceHandler→ViewManager.F/G→null GlanceableContainerHolder.getChildCount. 01:58:32 AssistantLauncherActivity, AlarmRingerManager→ViewManager.A/B/l→null bwa.d. Processi ripartiti automaticamente. Launcher condivide processo/UID MediaShell. Nessun frame stack attribuisce direttamente il crash al nostro callback.
+Densità 240 stock. Probe force-stop: allarme Google suona e si ferma normalmente. Probe fresco in primo piano senza Leggi eventi (senza registrare callback): allarme Google prende primo piano e funziona. Test callback attivo + UI Google in primo piano non eseguito. Correlazione con callback plausibile, causa non dimostrata. Errori IllegalArgumentException su eventi asincroni separati.
+Alpha: callback a richiesta in processo privato :timed (stesso UID), terminato su unbind/destroy; no callback permanente. Non è unregister verificato né cura garantita. Opzione sperimentale default off e avviso. Non usare Friday come unica sveglia importante. Volumi non richiedono callback.
+
+## 6. Mappa codice attuale
+Java sotto app/src/main/java/pl/mateusz/helios/:
+- AlphaActivity: impostazioni key/model/wake/timed; Avvia, Parla ora, Ferma, Orologio Google, Aggiorna stato; permesso mic.
+- AlphaPrefs: SharedPreferences friday_alpha.
+- AlphaVoiceService: servizio foreground con notifica, partial wake lock, singolo worker, wake/manuale, cancel. START_NOT_STICKY, no boot autostart.
+- WakeWordListener, AdaptiveDecimator: VOICE_RECOGNITION source6, mic 16k mono richiesto, JNI microWakeWord frame160, correzione sample flood (~6x quando altro client 48k stereo). Conservare la pipeline.
+- GeminiLiveClient, GeminiProtocol, VoiceSession: WebSocket, VAD, capture/release, PCM24k, audio focus, tool calls.
+- DeviceTools: dichiarazioni strumenti, validazione, readback volumi, routing timed.
+- NativeBinding: bind+descriptor, Parcel, readException, unbind.
+- TimedBridgeClient/TimedBridgeService: Messenger tra processi, callback temporaneo, snapshot prima/dopo, terminate.
+- TimedProtocol: codec Protobuf minimo, ID opachi, operazioni verificate.
+- Manifest: launcher AlphaActivity, MainActivity privata, nessun HOME; servizi privati; RECORD_AUDIO/INTERNET/FOREGROUND_SERVICE/WAKE_LOCK.
+- app/build.gradle: pl.mateusz.helios.ai, versionCode48, versionName 0.1-alpha, min27 target29 compile35, build-tools36.0.0, Java8.
+- AlphaToolsTest, GeminiProtocolTest: unit tests schema opt-in, range e framing.
+- .github/workflows/build-helios-ai.yml: Alpha build JDK17, cache, test, assemble, verifica firma/ABI/asset.
+Vecchie classi HA rimangono nel sorgente ma non nel percorso Alpha. Non avviare HeliosService HA. L'azione Orologio Google è intent HOME, non avvio esplicito launcher: se default è mini launcher, può tornare lì.
+
+## 7. Audio / API / wake
+Wake → rilascio mic → Gemini Live → AudioRecord mono16k con AdaptiveDecimator → PCM input → audioStreamEnd → tools e/o PCM output24k → attesa playback head → guard250ms → follow-up o wake. No barge-in. Sessione max8min/20 turni; cattura max30s, no speech12s primo turno/7s follow-up; silenzio1.6s. Queue128, messaggio max1MB. Audio focus loss cancella sessione. Android mic mute controllato, mapping switch fisico non verificato. Wake lock continuo da misurare. Background mic/Google convivenza non provati nell'Alpha.
+Endpoint wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent, TLS, key in query (mai loggare URI). Default gemini-3.1-flash-live-preview già provato prima Alpha, editabile; disponibilità/quota possono cambiare. Key privata ma non crittografata, root può leggerla. No secondo LLM. Frasi in italiano.
+Hey Friday: repository joshuaboniface/Custom_V2_MicroWakeWords @ ac1787caa0867065f857611849416c907344ab50, models/hey_friday/hey_friday.tflite, blob1c01f83975143709967b75c6be5dc504feeaee3c, manifest04867852c06e81f9d372a5ca685a642a6a6ed268. Autore NathanCu@community.home-assistant.io, upstream JohnnyPrimus/Custom_V2_MicroWakeWords. v2, en, cutoff0.66/window10/step10, arena25544, min ESPHome2024.7.0. Incluso base64 asset, decode in memoria; manifest/licenza Apache2/attribuzione. Nessun benchmark su Lenovo o accento italiano. Nabu fallback upstream cutoff0.85/window5/step10. Un solo modello per volta. Hey Jarvis/Mycroft/Alexa ufficiali v2 candidati non inclusi. Solo lettura hotword Google tx5; setter non verificato.
+
+## 8. Function calling implementato
+Setup tools/functionDeclarations; ricezione toolCall/functionCalls; risposta toolResponse/functionResponses con id,name,response. Tool call passa da cattura a risposta. Cache ID max64/sessione, max8 per batch. Evita doppia esecuzione stesso ID, non garantisce replay con ID diverso.
+Default get_device_status (ora locale, volumi, mute, raw brightness), set_volume(stream media/alarm, percent integer0..100). Restituisce actual/exact. Opt-in list_events, create_alarm(hour0..23,minute0..59,date ISO opzionale; prossima occorrenza locale), disable_alarm(ref), pause_timer(ref), resume_timer(ref), delete_timer(ref). Lista fresca prima/dopo, match ID nativo. Rifiuta creazione duplicata allo stesso orario/data, passato o oltre un anno. No create_timer, stop/snooze/enable/delete alarm.
+Risposte verified/rejected/unknown; non dichiarare target esatto se exact=false; niente retry automatico esito incerto. Nessuna shell arbitraria. Conferme dipendono anche dal prompt del modello, non da UI obbligatoria. Ref hash diagnostico con collision check, da sostituire con handle per sessione.
+Rischi da correggere: Binder synchronous transact può bloccarsi nonostante timeout attesa/bind; toolCallCancellation non trattato esplicitamente; mutazione già inviata non annullabile; stop/restart rapido può sovrapporre worker prima di completa terminazione; mapping mute fisico e focus/volume da provare; callback ack codici1..11 sperimentale, contratto non confermato; process death non prova rimozione; parser asincrono ignorato, errore schema non deve diventare lista vuota; durata timer non decodificata. Mai registrare callback singolo AssistantCoreService al posto del launcher.
+
+## 9. Build e stato
+Gemini run48888364376, artifact16574798754; run48887800505 e48888211426 fallirono SDK (tools obsoleto e sdkmanager PATH); fix setup-android@v3 con packages platform-tools platforms;android-35 build-tools;36.0.0. Cache branch non-main scrivibile e --build-cache. Probe run48896418826 v0.1,48898382836 v0.2,48907268303 v0.3,48908015188 v0.3.1.
+Alpha run48911994016: test/build, apksigner/aapt, ARMv7 libmicrowakeword.so, asset Friday e upload riusciti. Artifact16589320142, unit tests16588044308. APK friday-alpha-0.1.apk. Firma debug CI non persistente; possibile uninstall per signature mismatch (perde preferenze); no uninstall app stock. Artifact scade, ricostruire da commit.
+Utente: "ok installato". Nessun esito di primo avvio ancora. Seguire Validation Plan. Non scambiare successo build per compatibilità reale.
+
+## 10. Roadmap
+A. Smoke test senza timed, Gemini manuale, Hey Friday, fallback, volume/status, HOME originale, stop.
+B. Wake/background affidabilità, audio echo, mic contention, focus, mute, risorse e lifecycle. Non cambiare pipeline senza dati.
+C. Bridge sperimentale integrato: lista, timer creato da Google e operazioni, poi sveglia di prova. Contratto callback e stabilità stock sono release gate, non ripetere decine di test senza motivo.
+D. Creazione timer, durata/residuo, gestione completa sveglie, brightness/mode/night mode. Ricostruire schema da binari giusti.
+E. CastManager/RemoteControlManager: stato/brano/artista, controllo nativo, radio/Spotify/YouTube (possibilità/auth/licenze da verificare).
+F. Wake alternative, hotword Google selettivo e restore, autostart, sensibilità, firma stabile.
+Questi documenti conservano conoscenze disponibili e fonti sorgenti. Non contengono tutti i log grezzi né gli APK proprietari. Per verifiche ulteriori recuperare APK originali/versioni/SHA256.
