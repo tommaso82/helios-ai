@@ -50,17 +50,22 @@ final class WakeWordListener {
         return listen(context,ready,diagnostics,selected,null);
     }
     boolean listen(Context context,Runnable ready,java.util.function.Consumer<String> diagnostics,String selected,java.util.function.Consumer<Boolean> policy) throws Exception {
-        return listenInternal(context,ready,diagnostics,selected,policy,AudioSourceOptions.DEFAULT,null,WakeCaptureOptions.LEGACY);
+        return listenInternal(context,ready,diagnostics,selected,policy,AudioSourceOptions.DEFAULT,null,WakeCaptureOptions.LEGACY,null);
     }
     boolean listen(Context context,Runnable ready,java.util.function.Consumer<String> diagnostics,String selected,java.util.function.Consumer<Boolean> policy,int source) throws Exception {
         return listen(context, ready, diagnostics, selected, policy, source, null);
     }
     boolean listen(Context context, Runnable ready, java.util.function.Consumer<String> diagnostics,
             String selected, java.util.function.Consumer<Boolean> policy, int source, WakeTrial trial) throws Exception {
-        return listenInternal(context,ready,diagnostics,selected,policy,source,trial,AlphaPrefs.wakeProfile(context));
+        return listenInternal(context,ready,diagnostics,selected,policy,source,trial,AlphaPrefs.wakeProfile(context),null);
+    }
+    boolean listenPersistent(Context context,Runnable ready,java.util.function.Consumer<String> diagnostics,
+            String selected,java.util.function.Consumer<Boolean> policy,int source,ConversationController conversation) throws Exception {
+        return listenInternal(context,ready,diagnostics,selected,policy,source,null,WakeCaptureOptions.NATIVE,conversation);
     }
     private boolean listenInternal(Context context,Runnable ready,java.util.function.Consumer<String> diagnostics,
-            String selected,java.util.function.Consumer<Boolean> policy,int source,WakeTrial trial,int profile) throws Exception {
+            String selected,java.util.function.Consumer<Boolean> policy,int source,WakeTrial trial,int profile,
+            ConversationController conversation) throws Exception {
         int captureSource=AudioSourceOptions.sanitize(source);
         String asset=WakeOptions.asset(selected);
         int window=WakeOptions.window(selected);
@@ -85,7 +90,7 @@ final class WakeWordListener {
                 throw new SecurityException("Microphone permission required");
             if(profile!=WakeCaptureOptions.LEGACY)
                 return new RealtimeWakeCapture(context,()->stopped,ready,diagnostics,policy,trial,captureSource,profile,
-                    AlphaPrefs.wakeChannel(context),model,cutoff,window).listen(selected);
+                    AlphaPrefs.wakeChannel(context),model,cutoff,window,conversation).listen(selected);
             if(diagnostics!=null)diagnostics.accept("capture_profile legacy; diagnostic reference only");
             engine=MicroWakeWord.nativeCreate(model,16000,10,cutoff,window);
             if(engine==0)throw new IllegalStateException("Wake-word engine unavailable");

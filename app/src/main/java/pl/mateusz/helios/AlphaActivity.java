@@ -15,7 +15,7 @@ public final class AlphaActivity extends Activity {
     private static final AtomicBoolean hotwordBusy=new AtomicBoolean();
     private EditText key,model;
     private Spinner wake,voice,wakeSource,liveSource;
-    private CheckBox timed, wakeDiagnostics, rapidWake, listenCue;
+    private CheckBox timed, wakeDiagnostics, rapidWake, listenCue, persistentAudio;
     private Spinner fridayCutoff,nabuCutoff,jarvisCutoff,aec,ns,agc,wakeProfile,wakeChannel;
     private TextView status,google;
     private String pending;
@@ -23,7 +23,7 @@ public final class AlphaActivity extends Activity {
         super.onCreate(b);
         ScrollView scroll=new ScrollView(this);
         LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(16,12,16,12);scroll.addView(l);
-        TextView title=new TextView(this);title.setText("Friday · Alpha 0.4.3 · Rapid Wake");title.setTextSize(24);l.addView(title);
+        TextView title=new TextView(this);title.setText("Friday · Alpha 0.5.0 · Audio persistente");title.setTextSize(24);l.addView(title);
         status=new TextView(this);l.addView(status);
         key=new EditText(this);key.setSingleLine();key.setHint("Chiave API Gemini");key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);key.setText(AlphaPrefs.key(this));l.addView(key);
         model=new EditText(this);model.setSingleLine();model.setHint("Modello Gemini Live");model.setText(AlphaPrefs.model(this));l.addView(model);
@@ -31,12 +31,13 @@ public final class AlphaActivity extends Activity {
         TextView voiceLabel=new TextView(this);voiceLabel.setText("Voce Gemini (dalla prossima sessione)");l.addView(voiceLabel);
         voice=new Spinner(this);voice.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,GeminiProtocol.VOICES));
         int selectedVoice=java.util.Arrays.asList(GeminiProtocol.VOICES).indexOf(AlphaPrefs.voice(this));voice.setSelection(Math.max(0,selectedVoice));l.addView(voice);
-        TextView audioLab=new TextView(this);audioLab.setText("Audio Lab · sorgenti indipendenti");audioLab.setTextSize(18);l.addView(audioLab);
+        TextView audioLab=new TextView(this);audioLab.setText("Audio Lab · provider persistente");audioLab.setTextSize(18);l.addView(audioLab);
         wakeProfile=picker(l,"Pipeline wake",WakeCaptureOptions.labels(),AlphaPrefs.wakeProfile(this));
         wakeChannel=picker(l,"Canale (solo Native Stereo)",WakeCaptureOptions.channelLabels(),AlphaPrefs.wakeChannel(this));
         wakeSource=sourcePicker(l,"Microfono wake word",AlphaPrefs.wakeSource(this));
-        liveSource=sourcePicker(l,"Microfono conversazione Gemini",AlphaPrefs.liveSource(this));
-        TextView audioHelp=new TextView(this);audioHelp.setText("Native 48k stereo + source 7 è il riferimento collaudato. Mono è il controllo; Legacy solo diagnostica. 7 può attivare AEC. Ferma → scegli → Avvia. Nessun fallback automatico; Gemini separato.");l.addView(audioHelp);
+        liveSource=sourcePicker(l,"Microfono Gemini (solo percorso separato)",AlphaPrefs.liveSource(this));
+        persistentAudio=new CheckBox(this);persistentAudio.setText("Audio persistente (Native): wake e Gemini condividono il microfono");persistentAudio.setChecked(AlphaPrefs.persistentAudio(this));l.addView(persistentAudio);
+        TextView audioHelp=new TextView(this);audioHelp.setText("Native 48k stereo + source 7 è il riferimento. Persistente usa la sorgente wake anche per Gemini; la sorgente Gemini salvata vale solo nel percorso separato. Mono/Legacy mantengono il percorso precedente. Ferma → scegli → Avvia.");l.addView(audioHelp);
         LinearLayout lab=new LinearLayout(this);l.addView(lab);
         button(lab,"6 / 6",v->{wakeSource.setSelection(AudioSourceOptions.index(6));liveSource.setSelection(AudioSourceOptions.index(6));});
         button(lab,"7 / 7",v->{wakeSource.setSelection(AudioSourceOptions.index(7));liveSource.setSelection(AudioSourceOptions.index(7));});
@@ -51,7 +52,7 @@ public final class AlphaActivity extends Activity {
         aec=effectPicker(l,"AEC wake",AlphaPrefs.wakeEffect(this,"aec"));
         ns=effectPicker(l,"NS wake",AlphaPrefs.wakeEffect(this,"ns"));
         agc=effectPicker(l,"AGC wake",AlphaPrefs.wakeEffect(this,"agc"));
-        TextView effectHelp=new TextView(this);effectHelp.setText("Automatico = nessuna modifica; ON/OFF sperimentale solo microfono wake, non Gemini. Ferma prima di cambiare. Soglia bassa può causare false attivazioni.");l.addView(effectHelp);
+        TextView effectHelp=new TextView(this);effectHelp.setText("Automatico = nessuna modifica. ON/OFF sperimentale sul recorder wake, condiviso con Gemini in modalità persistente. Ferma prima di cambiare. Soglia bassa può causare false attivazioni.");l.addView(effectHelp);
         timed=new CheckBox(this);timed.setText("Sveglie e timer sperimentali (possibili crash UI Google)");timed.setChecked(AlphaPrefs.timed(this));l.addView(timed);
         LinearLayout row=new LinearLayout(this);l.addView(row);
         button(row,"Avvia",v->start("start"));button(row,"Parla ora",v->start("talk"));button(row,"Ferma",v->{stopService(new Intent(this,AlphaVoiceService.class));status.setText("Arresto richiesto");});
@@ -93,7 +94,7 @@ public final class AlphaActivity extends Activity {
     private void saveWakeOptions(){
         AlphaPrefs.get(this).edit().putInt("wake_profile",wakeProfile.getSelectedItemPosition()).putInt("wake_channel",wakeChannel.getSelectedItemPosition()).putBoolean("wake_diagnostics",wakeDiagnostics.isChecked())
             .putInt("cutoff_friday",cutoffValue(fridayCutoff)).putInt("cutoff_nabu",cutoffValue(nabuCutoff)).putInt("cutoff_jarvis",cutoffValue(jarvisCutoff))
-            .putBoolean("wake_rapid",rapidWake.isChecked()).putBoolean("listen_cue",listenCue.isChecked())
+            .putBoolean("wake_rapid",rapidWake.isChecked()).putBoolean("listen_cue",listenCue.isChecked()).putBoolean("persistent_audio",persistentAudio.isChecked())
             .putInt("wake_effect_aec",aec.getSelectedItemPosition()).putInt("wake_effect_ns",ns.getSelectedItemPosition())
             .putInt("wake_effect_agc",agc.getSelectedItemPosition()).apply();
     }
@@ -103,7 +104,7 @@ public final class AlphaActivity extends Activity {
     }
     private void button(LinearLayout row,String name,View.OnClickListener action){Button b=new Button(this);b.setText(name);b.setAllCaps(false);b.setOnClickListener(action);row.addView(b,new LinearLayout.LayoutParams(0,-2,1));}
     @Override protected void onResume(){super.onResume();if(status!=null)refresh();}
-    private void refresh(){status.setText((AlphaVoiceService.running?AlphaVoiceService.status:"Assistente fermo")+"\nPipeline: "+WakeCaptureOptions.name(AlphaPrefs.wakeProfile(this))+" · "+WakeCaptureOptions.channelName(AlphaPrefs.wakeChannel(this))+"\nSorgenti salvate: wake "+AlphaPrefs.wakeSource(this)+" / Gemini "+AlphaPrefs.liveSource(this)+"\n"+AlphaPrefs.get(this).getString("trial_result",""));}
+    private void refresh(){status.setText((AlphaVoiceService.running?AlphaVoiceService.status:"Assistente fermo")+"\nPipeline: "+WakeCaptureOptions.name(AlphaPrefs.wakeProfile(this))+" · "+WakeCaptureOptions.channelName(AlphaPrefs.wakeChannel(this))+"\nAudio persistente: "+(AlphaPrefs.persistentAudio(this)&&AlphaPrefs.wakeProfile(this)==WakeCaptureOptions.NATIVE?"ON (sorgente wake condivisa)":"OFF (sorgenti separate)")+"\nSorgenti salvate: wake "+AlphaPrefs.wakeSource(this)+" / Gemini legacy "+AlphaPrefs.liveSource(this)+"\n"+AlphaPrefs.get(this).getString("trial_result",""));}
     private void hotword(Boolean desired,boolean restore){
         if(!hotwordBusy.compareAndSet(false,true)){google.setText("Ok Google: operazione in corso");return;}
         google.setText("Ok Google: verifica in corso…");

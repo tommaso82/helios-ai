@@ -15,6 +15,7 @@ final class AlphaPrefs {
     static boolean wakeDiagnostics(Context c){return get(c).getBoolean("wake_diagnostics",false);}
     static int wakeCutoff(Context c,String model){return WakeOptions.cutoff(get(c).getInt("cutoff_"+WakeOptions.id(WakeOptions.index(model)),0));}
     static int wakeEffect(Context c,String effect){return WakeOptions.effect(get(c).getInt("wake_effect_"+effect,0));}
+    static boolean persistentAudio(Context c){return get(c).getBoolean("persistent_audio",true);}
     static boolean rapidWake(Context c){return get(c).getBoolean("wake_rapid",true);}
     static boolean listenCue(Context c){return get(c).getBoolean("listen_cue",true);}
     static boolean timed(Context c){return get(c).getBoolean("timed",false);}

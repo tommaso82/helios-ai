@@ -17,6 +17,7 @@ public final class AlphaVoiceService extends Service {
     private volatile boolean stopped;
     private volatile WakeWordListener wake;
     private volatile GeminiLiveClient voice;
+    private volatile ConversationController persistent;
     private Thread loop;
     private boolean trialMode;
     private PowerManager.WakeLock lock;
@@ -51,10 +52,11 @@ public final class AlphaVoiceService extends Service {
         if (trialMode) return START_NOT_STICKY;
         if(AlphaPrefs.key(this).isEmpty()){stopSelf();return START_NOT_STICKY;}
         if("talk".equals(action)){
-            if(voice!=null)return START_NOT_STICKY;
-            manual.set(true);WakeWordListener w=wake;if(w!=null)w.stop();
+            ConversationController p=persistent;
+            if(voice!=null||(p!=null&&p.busy()))return START_NOT_STICKY;
+            manual.set(true);WakeWordListener w=wake;if(w!=null&&p==null)w.stop();
         }
-        else if(loop!=null){WakeWordListener w=wake;if(w!=null)w.stop();}
+        else if(loop!=null){manual.set(false);ConversationController p=persistent;if(p!=null)p.invalidate("restart_requested");WakeWordListener w=wake;if(w!=null)w.stop();}
         if(loop==null){loop=new Thread(()->{synchronized(WORKER_LOCK){if(!stopped)work();}},"friday-voice");loop.start();}
         return START_NOT_STICKY;
     }
@@ -81,11 +83,44 @@ public final class AlphaVoiceService extends Service {
             if (!stopped) stopSelf();
         }
     }
+    private AssistClient.Listener sessionListener(){
+        return new AssistClient.Listener(){
+            public void onState(String value){state(value);}
+            public void onEvent(String name,String detail){
+                boolean include=java.util.Arrays.asList("gemini_connected","native_tool_start","native_tool","capture_policy",
+                    "microphone_started","microphone_released","playback_completed","listen_cue","capture_end","audio_end",
+                    "response_started","conversation_state","local_vad","server_vad","server_event","follow_up_quiet","no_response",
+                    "ready").contains(name);
+                Log.i("HeliosAlpha","session "+name+(include?" "+detail:""));
+            }
+        };
+    }
+    private void persistentWork() throws Exception{
+        String selected=AlphaPrefs.wake(this);int source=AlphaPrefs.wakeSource(this);
+        state("Avvio audio persistente · src "+source);
+        Log.i("HeliosAlpha","persistent mode native wake_and_live_source="+source+" saved_legacy_live_source="+AlphaPrefs.liveSource(this));
+        ConversationController controller=new ConversationController(this,sessionListener(),
+            d->Log.i("HeliosAlpha","audio "+d),()->manual.getAndSet(false));
+        persistent=controller;
+        WakeWordListener w=new WakeWordListener();wake=w;
+        if(stopped)w.stop();
+        try{
+            w.listenPersistent(this,()->state("Pronto · "+WakeOptions.label(selected)+" · persistente src "+source),
+                d->Log.i("HeliosAlpha","wake "+d),selected,
+                silenced->state(silenced?"Microfono silenziato da Android · src "+source:"Microfono disponibile · riarmo wake · src "+source),
+                source,controller);
+        }finally{
+            controller.shutdown();wake=null;persistent=null;
+        }
+    }
     private void work(){
         AudioManager audio=(AudioManager)getSystemService(Context.AUDIO_SERVICE);
         while(!stopped){
             try{
                 if(audio.isMicrophoneMute()){manual.set(false);state("Microfono disattivato");SystemClock.sleep(1200);continue;}
+                if(AlphaPrefs.persistentAudio(this)&&AlphaPrefs.wakeProfile(this)==WakeCaptureOptions.NATIVE){
+                    persistentWork();if(!stopped)SystemClock.sleep(200);continue;
+                }
                 boolean go=manual.getAndSet(false);
                 String activation=go?"manual":"wake";
                 if(!go){
@@ -103,13 +138,7 @@ public final class AlphaVoiceService extends Service {
                 if(!go){SystemClock.sleep(200);continue;}
                 if(audio.isMicrophoneMute())continue;
                 state("Attivato · "+activation+" · Gemini src "+AlphaPrefs.liveSource(this));
-                GeminiLiveClient client=new GeminiLiveClient(this,AlphaPrefs.key(this),AlphaPrefs.model(this),new AssistClient.Listener(){
-                    public void onState(String value){state(value);}
-                    public void onEvent(String name,String detail){
-                        boolean include=java.util.Arrays.asList("gemini_connected","native_tool_start","native_tool","capture_policy","microphone_started","microphone_released","playback_completed","listen_cue","capture_end","audio_end","response_started").contains(name);
-                        Log.i("HeliosAlpha","session "+name+(include?" "+detail:""));
-                    }
-                },AlphaPrefs.timed(this));
+                GeminiLiveClient client=new GeminiLiveClient(this,AlphaPrefs.key(this),AlphaPrefs.model(this),sessionListener(),AlphaPrefs.timed(this));
                 voice=client;if(stopped)client.cancel();client.run();voice=null;
                 SystemClock.sleep(400);
             }catch(Exception|LinkageError e){wake=null;voice=null;state("Errore · "+e.getClass().getSimpleName()+" · wake src "+AlphaPrefs.wakeSource(this)+" / Gemini src "+AlphaPrefs.liveSource(this));SystemClock.sleep(2000);}
@@ -118,6 +147,7 @@ public final class AlphaVoiceService extends Service {
     @Override public IBinder onBind(Intent intent){return null;}
     @Override public void onDestroy(){
         stopped=true;running=false;status="Fermo";
+        ConversationController p=persistent;if(p!=null)p.invalidate("service_stop");
         WakeWordListener w=wake;if(w!=null)w.stop();GeminiLiveClient v=voice;if(v!=null)v.cancel();
         if(lock!=null&&lock.isHeld())lock.release();
         stopForeground(true);super.onDestroy();
