@@ -89,8 +89,6 @@ final class WakeWordListener {
             engine=MicroWakeWord.nativeCreate(model,16000,10,cutoff,friday?10:5);
             if(engine==0)throw new IllegalStateException("Wake-word engine unavailable");
             if(stopped)return false;
-            if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
-                throw new SecurityException("Microphone permission required");
             int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
             if(min<=0)throw new IllegalStateException("Microphone format unavailable");
             // VOICE_RECOGNITION: the hotword/STT path without the AEC/NS chain of VOICE_COMMUNICATION, which on this clock started

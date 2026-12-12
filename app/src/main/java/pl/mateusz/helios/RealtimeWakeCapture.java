@@ -43,7 +43,7 @@ final class RealtimeWakeCapture {
     private final AudioManager audio;
     private final RealtimeWakeMetrics metrics=new RealtimeWakeMetrics();
     private volatile AudioRecord recorder;
-    private volatile boolean closing,muted;
+    private volatile boolean closing,muted,rateValidated;
     private volatile String failure,silenced="unknown",lastRoute="";
     private volatile long readyEpoch=-1,framesRead,shortReads,zeroReads,lastReadNs,driftNs,timestampUpdates;
     private BroadcastReceiver muteReceiver;
@@ -190,6 +190,7 @@ final class RealtimeWakeCapture {
                     long elapsed=end-windowStart;
                     if(elapsed>=2_000_000_000L){
                         rateMeasured=(position-windowFrames)*1e9/elapsed;
+                        rateValidated=Math.abs(rateMeasured/rate-1)<=.05;
                         if(rateMeasured>rate*1.5){fail("sample_flood rate="+Math.round(rateMeasured)+" expected="+rate);break;}
                         if(elapsed>=5_000_000_000L){
                             badWindows=Math.abs(rateMeasured/rate-1)>.05?badWindows+1:0;
@@ -229,10 +230,10 @@ final class RealtimeWakeCapture {
                 long currentEpoch=queue.epoch();
                 if(observedEpoch!=currentEpoch){
                     observedEpoch=currentEpoch;
-                    if(active()&&policy!=null&&"false".equals(next))policy.accept(false);
+                    if(active()&&policy!=null&&"false".equals(next)&&!changed)policy.accept(false);
                 }
                 long re=readyEpoch;
-                if(re>=0&&re!=announced&&queue.current(re)&&active()){
+                if(re>=0&&re!=announced&&queue.current(re)&&active()&&rateValidated){
                     announced=re;ready.run();emit("wake_ready epoch="+re);
                 }
                 long now=SystemClock.elapsedRealtime();
@@ -240,7 +241,7 @@ final class RealtimeWakeCapture {
                     nextReport=now+1000;
                     if(monitor!=null&&monitor.due(now)){
                         String details="profile="+WakeCaptureOptions.name(profile)+" source="+source+" session="+recorder.getAudioSessionId()+
-                            " reader_nice="+(readerPriority==Integer.MAX_VALUE?"n/d":Integer.toString(readerPriority))+" raw_frame_rate="+Math.round(rateMeasured)+" read_frames="+framesRead+
+                            " reader_nice="+(readerPriority==Integer.MAX_VALUE?"n/d":Integer.toString(readerPriority))+" raw_frame_rate="+Math.round(rateMeasured)+" rate_valid="+rateValidated+" read_frames="+framesRead+
                             " timestamp_updates="+timestampUpdates+" timestamp_drift_us="+driftNs/1000L+
                             " short_reads="+shortReads+" zero_reads="+zeroReads+" queued_blocks="+queue.size()+
                             " queue_high_water="+queue.highWater()+" dropped_blocks="+queue.droppedBlocks()+
@@ -302,7 +303,8 @@ final class RealtimeWakeCapture {
                 if(!active()||!queue.current(b.epoch))break;
                 float score=MicroWakeWord.nativeLastWindowMean(engine);
                 int ignore=MicroWakeWord.nativeLastIgnoreWindows(engine);
-                if(score>=0&&ignore>=0)readyEpoch=b.epoch;
+                if(score>=0&&ignore>=0&&rateValidated)readyEpoch=b.epoch;
+                if(hit&&!rateValidated){emit("wake_rejected rate_unverified");queue.invalidate();break;}
                 // Reject a candidate whose frame became stale while inference was running.
                 if(finished-frameEnqueued>MAX_WAIT_NS||(frameAnchored&&finished-frameTime>MAX_PCM_AGE_NS)){queue.discard(b);break;}
                 if(hit){

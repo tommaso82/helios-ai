@@ -1,3 +1,7 @@
+# Friday Alpha 0.4.2 — Native Audio Lab
+
+[Implementazione, limiti e prove sul dispositivo](docs/ALPHA-0.4.2.md). Native 48k stereo PCM16, Realtime Mono e Legacy; Gemini e bridge invariati. Vedi le specifiche originali sotto. Validazione fisica ancora necessaria; non usare il piano storico 0.4 come procedura corrente.
+
 # Checkpoint audio completo — 12 dicembre 2026
 
 [Handover operativo: risultati e prossimi passi](docs/HANDOVER-AUDIO-2026-12-12.md) · [Ricerca vendor MT8167 integrale](docs/SPEC-VENDOR-AUDIO-MT8167-FRIDAY-2026-12-12.md) · [Ricerca Google integrale](docs/SPEC-NATIVE-AUDIO-FRIDAY-2026-12-12.md).
