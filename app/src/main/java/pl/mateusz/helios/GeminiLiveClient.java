@@ -28,6 +28,7 @@ final class GeminiLiveClient implements VoiceSession {
     private static final long SESSION_MS=8*60_000L;
     private final Context context;
     private final String key,model,voiceName;
+    private final int captureSource;
     private final AssistClient.Listener listener;
     private volatile boolean cancelled,finish,stopFollowUp;
     private long sessionDeadline;
@@ -39,7 +40,7 @@ final class GeminiLiveClient implements VoiceSession {
         this(context,key,model,listener,false);
     }
     GeminiLiveClient(Context context,String key,String model,AssistClient.Listener listener,boolean timed){
-        this.context=context.getApplicationContext();this.key=key;this.model=model;this.listener=listener;this.timed=timed;this.tools=new DeviceTools(this.context,timed);this.voiceName=AlphaPrefs.voice(this.context);
+        this.context=context.getApplicationContext();this.key=key;this.model=model;this.listener=listener;this.timed=timed;this.tools=new DeviceTools(this.context,timed);this.voiceName=AlphaPrefs.voice(this.context);this.captureSource=AlphaPrefs.liveSource(this.context);
     }
     public void cancel(){cancelled=true;finish=true;}
     public void finishSpeech(){finish=true;}
@@ -129,13 +130,13 @@ final class GeminiLiveClient implements VoiceSession {
         long muteCheck=0,silencedSince=-1;
         try{
             if(microphone.isMicrophoneMute())return null;
-            record=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,RATE,AudioFormat.CHANNEL_IN_MONO,
+            record=new AudioRecord(captureSource,RATE,AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,Math.max(16384,min*4));
             if(record.getState()!=AudioRecord.STATE_INITIALIZED)throw new IOException("Microphone unavailable");
             record.startRecording();
             if(record.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IOException("Microphone not recording");
             started=true;start=lastVoice=SystemClock.elapsedRealtime();
-            event("microphone_started","source=6 rate=16000");state(followUp?"Ti ascolto ancora…":"Ti ascolto…");
+            event("microphone_started","requested_source="+captureSource+" source="+record.getAudioSource()+" rate=16000 session="+record.getAudioSessionId()+" routed="+WakeWordListener.routed(record));state(followUp?"Ti ascolto ancora…":"Ti ascolto…");
             while(!finish&&!cancelled){
                 socket.check();
                 JSONObject msg;
@@ -152,10 +153,10 @@ final class GeminiLiveClient implements VoiceSession {
                     if(microphone.isMicrophoneMute()){cancel();break;}
                     String silenced=WakeWordListener.clientSilenced(record);
                     if("true".equals(silenced)){
-                        if(silencedSince<0){silencedSince=now;event("capture_policy","silenced=true session="+record.getAudioSessionId());}
+                        if(silencedSince<0){silencedSince=now;event("capture_policy","source="+record.getAudioSource()+" silenced=true session="+record.getAudioSessionId());}
                         else if(now-silencedSince>=1200)throw new IOException("Microfono silenziato da Android");
                     }else if("false".equals(silenced)){
-                        if(silencedSince>=0)event("capture_policy","silenced=false session="+record.getAudioSessionId());
+                        if(silencedSince>=0)event("capture_policy","source="+record.getAudioSource()+" silenced=false session="+record.getAudioSessionId());
                         silencedSince=-1;
                     }
                 }
@@ -182,7 +183,7 @@ final class GeminiLiveClient implements VoiceSession {
             }
         }finally{
             if(record!=null){try{record.stop();}catch(Exception ignored){}record.release();}
-            if(started)event("microphone_released","samples="+samples+" decim="+decimator.factor()+" measured_rate="+Math.round(decimator.measuredRate()));
+            if(started)event("microphone_released","source="+captureSource+" samples="+samples+" decim="+decimator.factor()+" measured_rate="+Math.round(decimator.measuredRate()));
         }
         if(cancelled)return null;
         if(pending!=null){socket.json(GeminiProtocol.endAudio());return pending;}

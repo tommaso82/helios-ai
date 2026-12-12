@@ -56,9 +56,9 @@ public final class AlphaVoiceService extends Service {
                 if(!go){
                     WakeWordListener w=new WakeWordListener();wake=w;
                     if(stopped||manual.get())w.stop();
-                    String selected=AlphaPrefs.wake(this);
-                    go=w.listen(this,()->state("Pronto · "+AlphaPrefs.wakeLabel(this)),d->Log.i("HeliosAlpha","wake "+d),selected,
-                            silenced->state(silenced?"Microfono silenziato da Android · verifica Ok Google":"Pronto · "+AlphaPrefs.wakeLabel(this)));
+                    String selected=AlphaPrefs.wake(this);int source=AlphaPrefs.wakeSource(this);
+                    go=w.listen(this,()->state("Pronto · "+AlphaPrefs.wakeLabel(this)+" · src "+source),d->Log.i("HeliosAlpha","wake "+d),selected,
+                            silenced->state(silenced?"Microfono silenziato da Android · src "+source:"Pronto · "+AlphaPrefs.wakeLabel(this)+" · src "+source),source);
                     wake=null;
                     boolean requested=manual.getAndSet(false);
                     if(requested){activation="manual";go=true;}
@@ -66,7 +66,7 @@ public final class AlphaVoiceService extends Service {
                 if(stopped)break;
                 if(!go){SystemClock.sleep(200);continue;}
                 if(audio.isMicrophoneMute())continue;
-                state("Attivato · "+activation);
+                state("Attivato · "+activation+" · Gemini src "+AlphaPrefs.liveSource(this));
                 GeminiLiveClient client=new GeminiLiveClient(this,AlphaPrefs.key(this),AlphaPrefs.model(this),new AssistClient.Listener(){
                     public void onState(String value){state(value);}
                     public void onEvent(String name,String detail){
@@ -76,7 +76,7 @@ public final class AlphaVoiceService extends Service {
                 },AlphaPrefs.timed(this));
                 voice=client;if(stopped)client.cancel();client.run();voice=null;
                 SystemClock.sleep(400);
-            }catch(Exception|LinkageError e){wake=null;voice=null;state("Errore · "+e.getClass().getSimpleName());SystemClock.sleep(2000);}
+            }catch(Exception|LinkageError e){wake=null;voice=null;state("Errore · "+e.getClass().getSimpleName()+" · wake src "+AlphaPrefs.wakeSource(this)+" / Gemini src "+AlphaPrefs.liveSource(this));SystemClock.sleep(2000);}
         }
     }
     @Override public IBinder onBind(Intent intent){return null;}

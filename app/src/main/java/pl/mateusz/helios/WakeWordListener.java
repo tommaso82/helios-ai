@@ -50,6 +50,10 @@ final class WakeWordListener {
         return listen(context,ready,diagnostics,selected,null);
     }
     boolean listen(Context context,Runnable ready,java.util.function.Consumer<String> diagnostics,String selected,java.util.function.Consumer<Boolean> policy) throws Exception {
+        return listen(context,ready,diagnostics,selected,policy,AudioSourceOptions.DEFAULT);
+    }
+    boolean listen(Context context,Runnable ready,java.util.function.Consumer<String> diagnostics,String selected,java.util.function.Consumer<Boolean> policy,int source) throws Exception {
+        int captureSource=AudioSourceOptions.sanitize(source);
         boolean friday="friday".equals(selected);
         AudioRecord recorder=null;
         long engine=0;
@@ -74,11 +78,12 @@ final class WakeWordListener {
             if(min<=0)throw new IllegalStateException("Microphone format unavailable");
             // VOICE_RECOGNITION: the hotword/STT path without the AEC/NS chain of VOICE_COMMUNICATION, which on this clock started
             // delivering ~6x real-time sample streams (diagnosed 2026-09-15); the wake model needs raw 16 kHz audio anyway.
-            recorder=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,
+            recorder=new AudioRecord(captureSource,16000,
                 AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min*4,8192));
             if(recorder.getState()!=AudioRecord.STATE_INITIALIZED)throw new IllegalStateException("Microphone unavailable");
             recorder.startRecording();
             if(recorder.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException("Microphone not recording");
+            if(diagnostics!=null)diagnostics.accept("capture_started requested_source="+captureSource+" source="+recorder.getAudioSource()+" session="+recorder.getAudioSessionId()+" routed="+routed(recorder));
             ready.run();
             // Since 2026-09-15 this HAL delivers ~6x the requested rate regardless of format; the decimator measures the true
             // rate and downsamples back to 16 kHz (artifacts/wakeword-microphone-20260915.md). ponytail: remove with the HAL fix.
@@ -93,7 +98,7 @@ final class WakeWordListener {
                     nextMuteCheck=checkAt+500;if(audio.isMicrophoneMute())return false;
                     String silenced=clientSilenced(recorder);
                     if(!silenced.equals(lastSilenced)){
-                        if(diagnostics!=null)diagnostics.accept("capture_policy silenced="+silenced+" session="+recorder.getAudioSessionId());
+                        if(diagnostics!=null)diagnostics.accept("capture_policy source="+recorder.getAudioSource()+" silenced="+silenced+" session="+recorder.getAudioSessionId());
                         if(policy!=null&&!"unknown".equals(silenced))policy.accept("true".equals(silenced));
                         lastSilenced=silenced;
                     }
