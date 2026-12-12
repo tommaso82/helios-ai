@@ -78,7 +78,31 @@ static void nativeDestroy(JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
     delete engine;
 }
 
+static jboolean labReset(JNIEnv*,jclass,jlong handle) {
+    return handle && reinterpret_cast<MicroWakeWordEngine*>(handle)->labReset() ? JNI_TRUE : JNI_FALSE;
+}
+static jintArray labTrace(JNIEnv* env,jclass,jlong handle,jshortArray pcm) {
+    if (!handle || !pcm) return nullptr;
+    const jsize n=env->GetArrayLength(pcm);
+    if(n<=0 || n%160!=0 || n>16000*60) return nullptr;
+    auto* e=reinterpret_cast<MicroWakeWordEngine*>(handle);
+    e->labTraceMode();
+    std::vector<jint> out(n/160,-1);
+    jshort frame[160];
+    for(jsize i=0;i<n/160;++i) {
+        env->GetShortArrayRegion(pcm,i*160,160,frame);
+        if(env->ExceptionCheck()) return nullptr;
+        (void)e->processAudio(frame,160);
+        out[i]=e->labRaw();
+    }
+    auto a=env->NewIntArray(n/160);
+    if(a)env->SetIntArrayRegion(a,0,n/160,out.data());
+    return a;
+}
+
 static const JNINativeMethod methods[] = {
+    {"labReset", "(J)Z", reinterpret_cast<void*>(labReset)},
+    {"labTrace", "(J[S)[I", reinterpret_cast<void*>(labTrace)},
     {"nativeCreate", "(Ljava/nio/ByteBuffer;IIFI)J", reinterpret_cast<void*>(nativeCreate)},
     {"nativeProcessAudio", "(J[S)Z", reinterpret_cast<void*>(nativeProcessAudio)},
     {"nativeLastWindowMean", "(J)F", reinterpret_cast<void*>(nativeLastWindowMean)},

@@ -11,11 +11,11 @@ android {
     defaultConfig {
         ndk { abiFilters 'armeabi-v7a' }
         externalNativeBuild { cmake { targets 'microwakeword'; arguments '-DANDROID_STL=c++_static' } }
-        applicationId 'pl.mateusz.helios.ai'
-        minSdk 27
+        applicationId 'pl.mateusz.helios.wakelab'
+        minSdk 29
         targetSdk 29
-        versionCode 53
-        versionName '0.4.2-alpha'
+        versionCode 1
+        versionName '1.0-wakelab'
     }
     testOptions { unitTests.returnDefaultValues = true } // android.content.Intent in the JVM updater tests
     lint { disable 'ExpiredTargetSdkVersion' } // a sideloaded launcher for one Android 10 device, never Google Play; targetSdk stays 29 on purpose

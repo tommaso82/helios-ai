@@ -1,8 +1,8 @@
-name: Build Helios AI
+name: Friday unified wake laboratory
 
 on:
   push:
-    branches: [alpha-0.4.2]
+    branches: [lab/wake-unified]
   workflow_dispatch:
 
 permissions:
@@ -68,21 +68,24 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/friday-alpha-0.4.2.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose dist/friday-alpha-0.4.2.apk
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging dist/friday-alpha-0.4.2.apk | tee dist/apk-info.txt
-          grep -F "package: name='pl.mateusz.helios.ai'" dist/apk-info.txt
-          unzip -Z1 dist/friday-alpha-0.4.2.apk | grep -Fx 'lib/armeabi-v7a/libmicrowakeword.so'
-          unzip -Z1 dist/friday-alpha-0.4.2.apk | grep -Fx 'assets/wakeword/hey_friday.b64'
-          unzip -p dist/friday-alpha-0.4.2.apk lib/armeabi-v7a/libmicrowakeword.so > "$RUNNER_TEMP/wake-engine.so"
+          cp app/build/outputs/apk/debug/app-debug.apk dist/friday-wake-unified.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose dist/friday-wake-unified.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging dist/friday-wake-unified.apk | tee dist/apk-info.txt
+          grep -F "package: name='pl.mateusz.helios.wakelab'" dist/apk-info.txt
+          unzip -Z1 dist/friday-wake-unified.apk | grep -Fx 'lib/armeabi-v7a/libmicrowakeword.so'
+          unzip -Z1 dist/friday-wake-unified.apk | grep -Fx 'assets/wakeword/hey_friday.b64'
+          unzip -Z1 dist/friday-wake-unified.apk | grep -Fx 'assets/wakeword/okay_nabu.tflite'
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions dist/friday-wake-unified.apk | tee dist/permissions.txt
+          if grep -F 'android.permission.INTERNET' dist/permissions.txt; then exit 1; fi
+          unzip -p dist/friday-wake-unified.apk lib/armeabi-v7a/libmicrowakeword.so > "$RUNNER_TEMP/wake-engine.so"
           readelf -h "$RUNNER_TEMP/wake-engine.so" | grep -E 'Machine:.*ARM'
-          grep -aFq 'nativeLastWindowMean' "$RUNNER_TEMP/wake-engine.so"
-          grep -aFq 'nativeLastIgnoreWindows' "$RUNNER_TEMP/wake-engine.so"
-          (cd dist && sha256sum friday-alpha-0.4.2.apk > SHA256SUMS)
+          grep -aFq 'labTrace' "$RUNNER_TEMP/wake-engine.so"
+          grep -aFq 'labReset' "$RUNNER_TEMP/wake-engine.so"
+          (cd dist && sha256sum friday-wake-unified.apk > SHA256SUMS)
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: friday-alpha-0.4.2-arm32
+          name: friday-wake-unified-arm32
           path: dist/
           if-no-files-found: error
           retention-days: 30
