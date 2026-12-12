@@ -1,3 +1,6 @@
+## Checkpoint integrazione timed (12 dicembre 2026)
+[Audit DEX sveglie/timer e promemoria follow-up](docs/AUDIT-TIMED-NATIVE-2026-12-12.md) — nuovo schema statico ricorrenze/edit/skip e timer duration/deadline, contratto callback verificato; nessun codice modificato. Leggere prima di toccare il bridge. Follow-up audio spurio segnalato, rinviato.
+
 # Friday Alpha 0.5.1 — checkpoint corrente
 
 La 0.5.0 ha superato CI e ha risultati fisici positivi con Friday e gemini-3.1-flash-live-preview, con problemi residui documentati. Microfix 0.5.1: bip parametrico, default85%, CI e verifica fisica da completare. Leggere prima [checkpoint 0.5.0/0.5.1 e prossima integrazione sveglia](docs/CHECKPOINT-ALPHA-0.5.1-2026-12-12.md), poi [architettura 0.5.0](docs/ALPHA-0.5.0.md). Le sezioni seguenti sono storiche. Branch alpha-0.5.0, main e alpha-0.4.3 invariati.
