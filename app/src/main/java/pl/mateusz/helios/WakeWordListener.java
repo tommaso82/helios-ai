@@ -36,6 +36,10 @@ final class WakeWordListener {
     }
     /** diagnostics (optional) receives "wake_level" lines every 15 s: captured RMS and frame count, so silence from a stolen microphone is distinguishable from a model that never fires. */
     boolean listen(Context context,Runnable ready,java.util.function.Consumer<String> diagnostics) throws Exception {
+        return listen(context,ready,diagnostics,"nabu");
+    }
+    boolean listen(Context context,Runnable ready,java.util.function.Consumer<String> diagnostics,String selected) throws Exception {
+        boolean friday="friday".equals(selected);
         AudioRecord recorder=null;
         long engine=0;
         // Keep a strong reference: the native engine retains the model pointer.
@@ -43,13 +47,14 @@ final class WakeWordListener {
         try {
             if(stopped)return false;
             System.loadLibrary("microwakeword");
-            try(InputStream in=context.getAssets().open("wakeword/okay_nabu.tflite");
+            try(InputStream in=context.getAssets().open(friday?"wakeword/hey_friday.b64":"wakeword/okay_nabu.tflite");
                 ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] bytes=new byte[8192];int n;
                 while((n=in.read(bytes))!=-1)out.write(bytes,0,n);
-                model=ByteBuffer.allocateDirect(out.size());model.put(out.toByteArray());model.rewind();
+                byte[] data=out.toByteArray();if(friday)data=android.util.Base64.decode(data,android.util.Base64.DEFAULT);
+                model=ByteBuffer.allocateDirect(data.length);model.put(data);model.rewind();
             }
-            engine=MicroWakeWord.nativeCreate(model,16000,10,0.85f,5);
+            engine=MicroWakeWord.nativeCreate(model,16000,10,friday?0.66f:0.85f,friday?10:5);
             if(engine==0)throw new IllegalStateException("Wake-word engine unavailable");
             if(stopped)return false;
             if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
@@ -69,7 +74,11 @@ final class WakeWordListener {
             AdaptiveDecimator decimator=new AdaptiveDecimator(16000,1500);
             short[] raw=new short[1280];short[] frame=new short[160];int offset=0;
             double energy=0;long frames=0,peak=0,lastReport=SystemClock.elapsedRealtime();int lastFactor=1;
+            android.media.AudioManager audio=(android.media.AudioManager)context.getSystemService(Context.AUDIO_SERVICE);
+            long nextMuteCheck=0;
             while(!stopped){
+                long checkAt=SystemClock.elapsedRealtime();
+                if(checkAt>=nextMuteCheck){nextMuteCheck=checkAt+500;if(audio.isMicrophoneMute())return false;}
                 int n=recorder.read(raw,0,raw.length,AudioRecord.READ_NON_BLOCKING);
                 if(n<0)throw new IllegalStateException("Microphone read failed: "+n);
                 if(n>0)decimator.push(raw,n,SystemClock.elapsedRealtime());

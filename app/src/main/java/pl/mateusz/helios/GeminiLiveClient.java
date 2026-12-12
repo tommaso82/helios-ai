@@ -31,9 +31,15 @@ final class GeminiLiveClient implements VoiceSession {
     private final AssistClient.Listener listener;
     private volatile boolean cancelled,finish,stopFollowUp;
     private long sessionDeadline;
+    private final DeviceTools tools;
+    private final boolean timed;
+    private final java.util.LinkedHashMap<String,JSONObject> completedTools=new java.util.LinkedHashMap<>();
 
     GeminiLiveClient(Context context,String key,String model,AssistClient.Listener listener){
-        this.context=context.getApplicationContext();this.key=key;this.model=model;this.listener=listener;
+        this(context,key,model,listener,false);
+    }
+    GeminiLiveClient(Context context,String key,String model,AssistClient.Listener listener,boolean timed){
+        this.context=context.getApplicationContext();this.key=key;this.model=model;this.listener=listener;this.timed=timed;this.tools=new DeviceTools(this.context,timed);
     }
     public void cancel(){cancelled=true;finish=true;}
     public void finishSpeech(){finish=true;}
@@ -69,7 +75,7 @@ final class GeminiLiveClient implements VoiceSession {
         if(cancelled)return;
         Socket socket=null;
         AudioManager manager=(AudioManager)context.getSystemService(Context.AUDIO_SERVICE);
-        AudioManager.OnAudioFocusChangeListener focus=change->{if(change==AudioManager.AUDIOFOCUS_LOSS)cancel();};
+        AudioManager.OnAudioFocusChangeListener focus=change->{if(change<0)cancel();};
         sessionDeadline=SystemClock.elapsedRealtime()+SESSION_MS;
         try{
             state("Connessione a Gemini Live…");
@@ -77,7 +83,7 @@ final class GeminiLiveClient implements VoiceSession {
             socket=new Socket(uri);
             socket.setSocketFactory(SSLSocketFactory.getDefault());
             if(!socket.connectBlocking(12,TimeUnit.SECONDS))throw new IOException(socket.failure==null?"Connection timeout":socket.failure);
-            socket.json(GeminiProtocol.setup(model));
+            socket.json(GeminiProtocol.setup(model,timed));
             long setupDeadline=SystemClock.elapsedRealtime()+15000;
             while(!socket.next(setupDeadline).has("setupComplete")){}
             event("gemini_connected",model);
@@ -89,7 +95,7 @@ final class GeminiLiveClient implements VoiceSession {
                 play(socket,first);
                 if(!cancelled)SystemClock.sleep(250);
             }
-            if(!cancelled)state("Pronto · Okay Nabu");
+            if(!cancelled)state("Pronto");
         }catch(Exception e){
             // Do not log URI, API key, server payload or conversation contents.
             if(!cancelled){
@@ -103,6 +109,7 @@ final class GeminiLiveClient implements VoiceSession {
         }
     }
     private static boolean response(JSONObject m){
+        if(m.has("toolCall"))return true;
         JSONObject c=m.optJSONObject("serverContent");
         return c!=null&&(c.has("modelTurn")||c.optBoolean("turnComplete")||c.optBoolean("generationComplete"));
     }
@@ -118,7 +125,10 @@ final class GeminiLiveClient implements VoiceSession {
         short[] raw=new short[2048],pcm=new short[320];
         byte[] packet=new byte[3200];int used=0;long samples=0;
         JSONObject pending=null;
+        AudioManager microphone=(AudioManager)context.getSystemService(Context.AUDIO_SERVICE);
+        long muteCheck=0;
         try{
+            if(microphone.isMicrophoneMute())return null;
             record=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,RATE,AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,Math.max(16384,min*4));
             if(record.getState()!=AudioRecord.STATE_INITIALIZED)throw new IOException("Microphone unavailable");
@@ -137,6 +147,7 @@ final class GeminiLiveClient implements VoiceSession {
                 }
                 if(pending!=null)break;
                 long now=SystemClock.elapsedRealtime();
+                if(now>=muteCheck){muteCheck=now+300;if(microphone.isMicrophoneMute()){cancel();break;}}
                 if(now-start>=30000||(!speech&&now-start>=(followUp?7000:12000))||(speech&&now-lastVoice>=1600))break;
                 int count=record.read(raw,0,raw.length,AudioRecord.READ_NON_BLOCKING);
                 if(count<0)throw new IOException("Microphone read failed: "+count);
@@ -170,12 +181,33 @@ final class GeminiLiveClient implements VoiceSession {
         long deadline=SystemClock.elapsedRealtime()+45000;
         while(true){JSONObject msg=socket.next(deadline);if(msg.has("goAway"))throw new IOException("Server session ending");if(response(msg))return msg;}
     }
+    private void handleTools(Socket socket,JSONObject call) throws Exception{
+        if(call==null)return;
+        JSONArray calls=call.optJSONArray("functionCalls");if(calls==null||calls.length()>8)throw new IOException("Invalid tool calls");
+        JSONArray responses=new JSONArray();
+        for(int i=0;i<calls.length();i++){
+            socket.check();JSONObject f=calls.getJSONObject(i);
+            String id=f.optString("id"),name=f.optString("name");
+            if(id.isEmpty()||id.length()>256||name.length()>80)throw new IOException("Invalid tool identifier");
+            JSONObject cached=completedTools.get(id);
+            if(cached==null){
+                if(completedTools.size()>=64)throw new IOException("Tool limit");
+                state("Esecuzione comando…");
+                JSONObject result=tools.execute(name,f.optJSONObject("args"));
+                cached=new JSONObject().put("id",id).put("name",name).put("response",result);completedTools.put(id,cached);
+                event("native_tool",name);
+            }
+            responses.put(cached);
+        }
+        socket.json(new JSONObject().put("toolResponse",new JSONObject().put("functionResponses",responses)));
+    }
     private void play(Socket socket,JSONObject first) throws Exception{
         AudioTrack track=null;long frames=0;boolean complete=false;
         long deadline=SystemClock.elapsedRealtime()+90000;
         try{
             JSONObject msg=first;
             while(!cancelled){
+                if(msg.has("toolCall")){handleTools(socket,msg.optJSONObject("toolCall"));deadline=Math.min(sessionDeadline,SystemClock.elapsedRealtime()+90000);}
                 JSONObject c=msg.optJSONObject("serverContent");
                 if(c!=null){
                     JSONObject turn=c.optJSONObject("modelTurn");

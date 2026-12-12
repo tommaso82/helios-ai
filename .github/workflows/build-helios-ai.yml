@@ -2,7 +2,7 @@ name: Build Helios AI
 
 on:
   push:
-    branches: [gemini-live]
+    branches: [alpha-0.1]
   workflow_dispatch:
 
 permissions:
@@ -65,16 +65,17 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/helios-ai-debug.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose dist/helios-ai-debug.apk
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging dist/helios-ai-debug.apk | tee dist/apk-info.txt
+          cp app/build/outputs/apk/debug/app-debug.apk dist/friday-alpha-0.1.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose dist/friday-alpha-0.1.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging dist/friday-alpha-0.1.apk | tee dist/apk-info.txt
           grep -F "package: name='pl.mateusz.helios.ai'" dist/apk-info.txt
-          unzip -Z1 dist/helios-ai-debug.apk | grep -Fx 'lib/armeabi-v7a/libmicrowakeword.so'
-          (cd dist && sha256sum helios-ai-debug.apk > SHA256SUMS)
+          unzip -Z1 dist/friday-alpha-0.1.apk | grep -Fx 'lib/armeabi-v7a/libmicrowakeword.so'
+          unzip -Z1 dist/friday-alpha-0.1.apk | grep -Fx 'assets/wakeword/hey_friday.b64'
+          (cd dist && sha256sum friday-alpha-0.1.apk > SHA256SUMS)
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: helios-ai-arm32-debug
+          name: friday-alpha-0.1-arm32
           path: dist/
           if-no-files-found: error
           retention-days: 30

@@ -1,0 +1,12 @@
+package pl.mateusz.helios;
+import android.content.Context;
+import android.content.SharedPreferences;
+
+final class AlphaPrefs {
+    static SharedPreferences get(Context c){return c.getSharedPreferences("friday_alpha",Context.MODE_PRIVATE);}
+    static String key(Context c){return get(c).getString("key","");}
+    static String model(Context c){return get(c).getString("model",GeminiProtocol.DEFAULT_MODEL);}
+    static String wake(Context c){return get(c).getString("wake","friday");}
+    static boolean timed(Context c){return get(c).getBoolean("timed",false);}
+    static String wakeLabel(Context c){return "nabu".equals(wake(c))?"Okay Nabu":"Hey Friday";}
+}

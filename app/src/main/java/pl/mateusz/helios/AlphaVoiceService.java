@@ -1,0 +1,79 @@
+package pl.mateusz.helios;
+
+import android.app.*;
+import android.content.Context;
+import android.content.Intent;
+import android.media.AudioManager;
+import android.os.*;
+import android.util.Log;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+public final class AlphaVoiceService extends Service {
+    private static final String CHANNEL="friday_alpha";
+    static volatile boolean running;
+    static volatile String status="Fermo";
+    private final AtomicBoolean manual=new AtomicBoolean();
+    private volatile boolean stopped;
+    private volatile WakeWordListener wake;
+    private volatile GeminiLiveClient voice;
+    private Thread loop;
+    private PowerManager.WakeLock lock;
+    @Override public void onCreate(){
+        super.onCreate();
+        NotificationManager nm=getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Friday",NotificationManager.IMPORTANCE_LOW));
+        startForeground(17,notification("Avvio assistente"));
+        running=true;
+        PowerManager pm=getSystemService(PowerManager.class);
+        lock=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"helios:FridayAlpha");lock.setReferenceCounted(false);lock.acquire();
+    }
+    private Notification notification(String s){
+        PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,AlphaActivity.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,AlphaVoiceService.class).setAction("stop"),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(this,CHANNEL).setContentTitle("Friday · Alpha").setContentText(s).setSmallIcon(R.drawable.ic_helios).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open).addAction(new Notification.Action.Builder(null,"Ferma",stop).build()).build();
+    }
+    private void state(String value){if(stopped)return;status=value;Log.i("HeliosAlpha",value);getSystemService(NotificationManager.class).notify(17,notification(value));}
+    @Override public int onStartCommand(Intent intent,int flags,int id){
+        String action=intent==null?"":intent.getAction();
+        if("stop".equals(action)){stopSelf();return START_NOT_STICKY;}
+        if(AlphaPrefs.key(this).isEmpty()){stopSelf();return START_NOT_STICKY;}
+        if("talk".equals(action)){manual.set(true);WakeWordListener w=wake;if(w!=null)w.stop();}
+        else if(loop!=null){WakeWordListener w=wake;if(w!=null)w.stop();}
+        if(loop==null){loop=new Thread(this::work,"friday-voice");loop.start();}
+        return START_NOT_STICKY;
+    }
+    private void work(){
+        AudioManager audio=(AudioManager)getSystemService(Context.AUDIO_SERVICE);
+        while(!stopped){
+            try{
+                if(audio.isMicrophoneMute()){manual.set(false);state("Microfono disattivato");SystemClock.sleep(1200);continue;}
+                boolean go=manual.getAndSet(false);
+                if(!go){
+                    WakeWordListener w=new WakeWordListener();wake=w;
+                    if(stopped||manual.get())w.stop();
+                    String selected=AlphaPrefs.wake(this);
+                    go=w.listen(this,()->state("Pronto · "+AlphaPrefs.wakeLabel(this)),d->Log.i("HeliosAlpha","wake "+d),selected);
+                    wake=null;
+                    go=go||manual.getAndSet(false);
+                }
+                if(stopped)break;
+                if(!go){SystemClock.sleep(200);continue;}
+                if(audio.isMicrophoneMute())continue;
+                state("Attivato");
+                GeminiLiveClient client=new GeminiLiveClient(this,AlphaPrefs.key(this),AlphaPrefs.model(this),new AssistClient.Listener(){
+                    public void onState(String value){state(value);}
+                    public void onEvent(String name,String detail){Log.i("HeliosAlpha","session "+name);}
+                },AlphaPrefs.timed(this));
+                voice=client;if(stopped)client.cancel();client.run();voice=null;
+                SystemClock.sleep(400);
+            }catch(Exception|LinkageError e){wake=null;voice=null;state("Errore · "+e.getClass().getSimpleName());SystemClock.sleep(2000);}
+        }
+    }
+    @Override public IBinder onBind(Intent intent){return null;}
+    @Override public void onDestroy(){
+        stopped=true;running=false;status="Fermo";
+        WakeWordListener w=wake;if(w!=null)w.stop();GeminiLiveClient v=voice;if(v!=null)v.cancel();
+        if(lock!=null&&lock.isHeld())lock.release();
+        stopForeground(true);super.onDestroy();
+    }
+}
