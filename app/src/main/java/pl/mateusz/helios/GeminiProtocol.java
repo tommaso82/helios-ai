@@ -23,6 +23,19 @@ final class GeminiProtocol {
                 "Sei Friday, un assistente vocale. Mantieni una personalità calma, precisa, professionale e leggermente ironica quando appropriato. Rispondi in italiano naturale, breve e utile. Usa esclusivamente gli strumenti dichiarati per controllare la Lenovo. Non inventare esiti: conferma solo risultati verificati, spiega esiti incerti e funzioni non disponibili. Chiedi chiarimenti per orari, riferimenti o richieste ambigue. Per cancellare un timer o disabilitare una sveglia assicurati che l'utente lo abbia richiesto espressamente. Non ripetere una mutazione fallita o incerta. Usa gli identificativi restituiti dall'elenco. Non avviare conversazioni senza richiesta.")));
         return new JSONObject().put("setup",new JSONObject().put("model",name).put("generationConfig",gen).put("systemInstruction",instruction).put("tools",new JSONArray().put(new JSONObject().put("functionDeclarations",DeviceTools.declarations(timed)))));
     }
+    static JSONObject setup(String model,boolean timed,String voice,boolean manualVad) throws JSONException {
+        JSONObject message=setup(model,timed,voice);
+        if(manualVad)message.getJSONObject("setup").put("realtimeInputConfig",new JSONObject()
+                .put("automaticActivityDetection",new JSONObject().put("disabled",true))
+                .put("activityHandling","NO_INTERRUPTION"));
+        return message;
+    }
+    static JSONObject activityStart() throws JSONException {
+        return new JSONObject().put("realtimeInput",new JSONObject().put("activityStart",new JSONObject()));
+    }
+    static JSONObject activityEnd() throws JSONException {
+        return new JSONObject().put("realtimeInput",new JSONObject().put("activityEnd",new JSONObject()));
+    }
     static JSONObject audio(String encoded) throws JSONException {
         return new JSONObject().put("realtimeInput",new JSONObject().put("audio",new JSONObject()
                 .put("mimeType","audio/pcm;rate=16000").put("data",encoded)));

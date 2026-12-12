@@ -6,7 +6,7 @@ import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
 import android.media.AudioTrack;
-import android.media.MediaRecorder;
+import android.media.ToneGenerator;
 import android.os.SystemClock;
 import android.util.Base64;
 import org.json.JSONArray;
@@ -22,7 +22,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SSLSocketFactory;
 
-/** One socket per conversation. Strictly half duplex: release capture before writing PCM. */
+/** One socket per conversation. Persistent mode consumes only authorized FrameBus PCM; legacy owns its recorder. */
 final class GeminiLiveClient implements VoiceSession {
     private static final int RATE=16000, OUTPUT_RATE=24000;
     private static final long SESSION_MS=8*60_000L;
@@ -30,6 +30,8 @@ final class GeminiLiveClient implements VoiceSession {
     private final String key,model,voiceName;
     private final int captureSource;
     private final AssistClient.Listener listener;
+    private final FrameBus shared;
+    private final long sharedToken;
     private volatile boolean cancelled,finish,stopFollowUp;
     private long sessionDeadline;
     private String phase="connect";
@@ -41,7 +43,13 @@ final class GeminiLiveClient implements VoiceSession {
         this(context,key,model,listener,false);
     }
     GeminiLiveClient(Context context,String key,String model,AssistClient.Listener listener,boolean timed){
-        this.context=context.getApplicationContext();this.key=key;this.model=model;this.listener=listener;this.timed=timed;this.tools=new DeviceTools(this.context,timed);this.voiceName=AlphaPrefs.voice(this.context);this.captureSource=AlphaPrefs.liveSource(this.context);
+        this(context,key,model,listener,timed,null,0);
+    }
+    GeminiLiveClient(Context context,String key,String model,AssistClient.Listener listener,boolean timed,
+            FrameBus shared,long sharedToken){
+        this.context=context.getApplicationContext();this.key=key;this.model=model;this.listener=listener;
+        this.timed=timed;this.tools=new DeviceTools(this.context,timed);this.voiceName=AlphaPrefs.voice(this.context);
+        this.captureSource=AlphaPrefs.liveSource(this.context);this.shared=shared;this.sharedToken=sharedToken;
     }
     public void cancel(){cancelled=true;finish=true;}
     public void finishSpeech(){finish=true;}
@@ -62,6 +70,7 @@ final class GeminiLiveClient implements VoiceSession {
         @Override public void onError(Exception e){failure="WebSocket transport error ("+e.getClass().getSimpleName()+")";}
         void check() throws IOException{
             if(cancelled)throw new IOException("Cancelled");
+            if(shared!=null&&!shared.valid(sharedToken))throw new IOException("Audio lease lost · "+shared.reason());
             if(failure!=null)throw new IOException(failure);
             if(!isOpen())throw new IOException("WebSocket not open");
             if(SystemClock.elapsedRealtime()>=sessionDeadline)throw new IOException("Session limit");
@@ -80,13 +89,14 @@ final class GeminiLiveClient implements VoiceSession {
         AudioManager.OnAudioFocusChangeListener focus=change->{if(change<0)cancel();};
         sessionDeadline=SystemClock.elapsedRealtime()+SESSION_MS;
         try{
+            if(shared!=null)event("conversation_state","CONNECTING");
             state("Connessione a Gemini Live…");
             URI uri=URI.create("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key="+URLEncoder.encode(key,"UTF-8"));
             socket=new Socket(uri);
             socket.setSocketFactory(SSLSocketFactory.getDefault());
             if(!socket.connectBlocking(12,TimeUnit.SECONDS))throw new IOException(socket.failure==null?"Connection timeout":socket.failure);
             phase="setup";
-            socket.json(GeminiProtocol.setup(model,timed,voiceName));
+            socket.json(GeminiProtocol.setup(model,timed,voiceName,shared!=null));
             long setupDeadline=SystemClock.elapsedRealtime()+15000;
             while(!socket.next(setupDeadline).has("setupComplete")){}
             event("gemini_connected","model="+model+" voice="+voiceName);
@@ -94,23 +104,27 @@ final class GeminiLiveClient implements VoiceSession {
             for(int turn=0;turn<20&&!cancelled&&SystemClock.elapsedRealtime()<sessionDeadline;turn++){
                 if(turn>0&&stopFollowUp)break;
                 phase="capture";
-                JSONObject first=capture(socket,turn>0);
+                JSONObject first=shared==null?capture(socket,turn>0):captureShared(socket,turn>0);
                 if(first==null)break;
                 phase="playback";
+                if(shared!=null)event("conversation_state","PLAYBACK");
                 play(socket,first);
-                if(!cancelled)SystemClock.sleep(250);
+                if(!cancelled)SystemClock.sleep(250); // exclude playback tail before the next turn
             }
-            if(!cancelled)state("Pronto");
+            if(!cancelled&&shared==null)state("Pronto");
         }catch(Exception e){
             // Do not log URI, API key, server payload or conversation contents.
             if(!cancelled){
                 String detail=e instanceof IOException?e.getMessage():e.getClass().getSimpleName();
+                if(detail==null)detail=e.getClass().getSimpleName();
+                if(!key.isEmpty())detail=detail.replace(key,"[redacted]");
                 event("test_error","phase="+phase+" error="+detail);state("Gemini: "+detail);
             }
         }finally{
             if(socket!=null)socket.close();
             if(manager!=null)manager.abandonAudioFocus(focus);
-            event("ready","microphone_off");
+            if(shared!=null)shared.endTurn(sharedToken);
+            event("ready",shared==null?"microphone_off":"capture_persistent");
         }
     }
     private static boolean response(JSONObject m){
@@ -207,25 +221,161 @@ final class GeminiLiveClient implements VoiceSession {
         long deadline=SystemClock.elapsedRealtime()+45000;
         while(true){JSONObject msg=socket.next(deadline);if(msg.has("goAway"))throw new IOException("Server session ending");if(response(msg)){event("response_started","tool="+msg.has("toolCall"));return msg;}}
     }
-    private void playListenCue(){
-        AudioTrack tone=null;
-        try{
-            int rate=24000,n=1920;
-            short[] pcm=new short[n];
-            for(int i=0;i<n;i++){
-                double env=Math.min(1.0,Math.min(i,n-1-i)/240.0);
-                pcm[i]=(short)(2400*env*Math.sin(2*Math.PI*880*i/rate));
+    /** Manual activity mode: local classified speech, no streamEnd, no silent network turn. */
+    private static boolean usefulResponse(JSONObject m){
+        if(m.has("toolCall"))return true;
+        JSONObject c=m.optJSONObject("serverContent");
+        JSONObject t=c==null?null:c.optJSONObject("modelTurn");
+        JSONArray parts=t==null?null:t.optJSONArray("parts");
+        if(parts!=null)for(int i=0;i<parts.length();i++){
+            JSONObject p=parts.optJSONObject(i),b=p==null?null:p.optJSONObject("inlineData");
+            if(b!=null&&b.optString("mimeType").startsWith("audio/pcm")&&!b.optString("data").isEmpty())return true;
+        }
+        return false;
+    }
+    private void observe(JSONObject msg) throws IOException{
+        if(msg.has("goAway"))throw new IOException("Server session ending");
+        JSONObject c=msg.optJSONObject("serverContent");
+        if(c!=null){
+            if(c.optBoolean("interrupted"))throw new IOException("Gemini interrupted");
+            if(c.optBoolean("waitingForInput"))event("server_event","waitingForInput");
+            if(c.optBoolean("generationComplete"))event("server_event","generationComplete");
+            if(c.optBoolean("turnComplete"))event("server_event","turnComplete");
+            if(c.has("inputTranscription"))event("server_event","inputTranscription");
+        }
+        JSONObject va=msg.optJSONObject("voiceActivity");
+        if(va!=null){
+            String type=va.optString("type");
+            if("ACTIVITY_START".equals(type)||"ACTIVITY_END".equals(type))event("server_vad",type);
+        }
+    }
+    private final class PcmPackets {
+        final Socket socket;
+        final byte[] bytes=new byte[1600]; // 50 ms, bounded
+        int used;
+        long samples,bufferedSince;
+        PcmPackets(Socket s){socket=s;}
+        void add(short[] pcm,long enqueuedNs) throws Exception{
+            if(System.nanoTime()-enqueuedNs>FrameBus.MAX_AGE_NS)throw new IOException("Live PCM stale");
+            for(short value:pcm){bytes[used++]=(byte)value;bytes[used++]=(byte)(value>>8);}
+            samples+=pcm.length;
+            if(used==bytes.length)flush();
+        }
+        void flush() throws Exception{
+            if(used==0)return;
+            socket.check();
+            long now=SystemClock.elapsedRealtime();
+            // The library has an asynchronous write queue; stop a blocked writer
+            // rather than adding unbounded audio to it.
+            if(socket.hasBufferedData()){
+                if(bufferedSince==0)bufferedSince=now;
+                else if(now-bufferedSince>=1000)throw new IOException("Live send backlog");
+            }else bufferedSince=0;
+            socket.json(GeminiProtocol.audio(Base64.encodeToString(bytes,0,used,Base64.NO_WRAP)));
+            java.util.Arrays.fill(bytes,(byte)0);used=0;
+        }
+        void clear(){java.util.Arrays.fill(bytes,(byte)0);used=0;}
+    }
+    private JSONObject captureShared(Socket socket,boolean followUp) throws Exception{
+        finish=false;
+        if(followUp){
+            if(stopFollowUp)return null;
+            shared.resume(sharedToken,System.nanoTime()); // new turn, no playback PCM
+        }
+        socket.check();
+        if(AlphaPrefs.listenCue(context)){
+            shared.pause(sharedToken);
+            playListenCue();
+            SystemClock.sleep(100); // exclude cue tail; physical validation required
+            shared.resume(sharedToken,System.nanoTime());
+        }
+        socket.check();
+        phase=followUp?"follow_up_wait":"wait_speech";
+        event("conversation_state",followUp?"FOLLOW_UP_WAIT":"WAIT_SPEECH");
+        state(followUp?"Ti ascolto ancora…":"Ti ascolto…");
+        long start=SystemClock.elapsedRealtime();
+        final long noSpeechMs=followUp?6000:12000;
+        FrameBus.Frame frame=new FrameBus.Frame();
+        SpeechTurnGate gate=new SpeechTurnGate();
+        // Keep only the 200 ms preceding a local speech decision, all post-hit.
+        short[][] lead=new short[20][FrameBus.SAMPLES];
+        long[] leadTime=new long[lead.length];
+        int leadHead=0,leadSize=0;
+        PcmPackets packets=new PcmPackets(socket);
+        String endReason="finish";
+        try(WebRtcVad vad=new WebRtcVad(2)){
+            while(!finish&&!cancelled&&!(followUp&&stopFollowUp&&!gate.started())){
+                socket.check();
+                JSONObject msg;
+                while((msg=socket.messages.poll())!=null){
+                    observe(msg);
+                    JSONObject c=msg.optJSONObject("serverContent");
+                    // A manual turn cannot legally start generating before activityEnd.
+                    // Do not execute a stale tool call or send another turn into it.
+                    if(usefulResponse(msg)||(c!=null&&c.optBoolean("turnComplete")))
+                        throw new IOException("Unexpected response before activityEnd");
+                }
+                long now=SystemClock.elapsedRealtime();
+                if(now-start>=30000){endReason="capture_limit";break;}
+                if(!gate.started()&&now-start>=noSpeechMs){endReason="no_speech";break;}
+                if(!shared.poll(sharedToken,frame,20))continue;
+                socket.check();
+                SpeechTurnGate.Event decision=gate.step(vad.speech(frame.pcm));
+                if(decision==SpeechTurnGate.Event.WAIT||decision==SpeechTurnGate.Event.START){
+                    int slot;
+                    if(leadSize==lead.length){slot=leadHead;leadHead=(leadHead+1)%lead.length;}
+                    else {slot=(leadHead+leadSize)%lead.length;leadSize++;}
+                    System.arraycopy(frame.pcm,0,lead[slot],0,FrameBus.SAMPLES);
+                    leadTime[slot]=frame.enqueuedNs;
+                    if(decision==SpeechTurnGate.Event.START){
+                        socket.json(GeminiProtocol.activityStart());
+                        phase="user_speaking";event("conversation_state","USER_SPEAKING");
+                        event("local_vad","START mode=2");
+                        for(int k=0;k<leadSize;k++){int s=(leadHead+k)%lead.length;packets.add(lead[s],leadTime[s]);}
+                        for(short[] f:lead)java.util.Arrays.fill(f,(short)0);
+                        leadHead=leadSize=0;
+                    }
+                }else{
+                    packets.add(frame.pcm,frame.enqueuedNs);
+                    if(decision==SpeechTurnGate.Event.END){endReason="local_vad_end";break;}
+                }
             }
-            tone=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-                .setAudioFormat(new AudioFormat.Builder().setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-                .setBufferSizeInBytes(n*2).setTransferMode(AudioTrack.MODE_STATIC).build();
-            if(tone.getState()!=AudioTrack.STATE_INITIALIZED||tone.write(pcm,0,n)!=n)throw new IOException("cue unavailable");
-            tone.play();
-            long until=SystemClock.elapsedRealtime()+500;
-            while(!cancelled&&(tone.getPlaybackHeadPosition()&0xffffffffL)<n&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(5);
-            event("listen_cue","drained="+((tone.getPlaybackHeadPosition()&0xffffffffL)>=n));
+            if(cancelled)return null;
+            socket.check();
+            shared.endTurn(sharedToken);
+            if(!gate.started()){
+                event("capture_end","reason=no_speech speech=false samples=0 followup="+followUp);
+                if(followUp)event("follow_up_quiet","window_ms="+noSpeechMs);
+                return null;
+            }
+            packets.flush();
+            socket.json(GeminiProtocol.activityEnd());
+            event("local_vad","END reason="+endReason);
+            event("capture_end","reason="+endReason+" speech=true samples="+packets.samples+" followup="+followUp);
+            phase="response";event("conversation_state","WAIT_RESPONSE");state("Elaborazione…");
+            long deadline=SystemClock.elapsedRealtime()+15000;
+            while(true){
+                JSONObject msg=socket.next(deadline);
+                observe(msg);
+                if(usefulResponse(msg)){event("response_started","tool="+msg.has("toolCall"));return msg;}
+                JSONObject c=msg.optJSONObject("serverContent");
+                if(c!=null&&c.optBoolean("turnComplete")){event("no_response","empty_turn");return null;}
+            }
+        }finally{
+            shared.endTurn(sharedToken);
+            packets.clear();java.util.Arrays.fill(frame.pcm,(short)0);
+            for(short[] f:lead)java.util.Arrays.fill(f,(short)0);
+        }
+    }
+    private void playListenCue(){
+        ToneGenerator tone=null;
+        try{
+            tone=new ToneGenerator(AudioManager.STREAM_MUSIC,70);
+            if(!tone.startTone(ToneGenerator.TONE_PROP_BEEP,120))throw new IOException("cue unavailable");
+            SystemClock.sleep(150);
+            event("listen_cue","started=true duration_ms=120");
         }catch(Exception e){event("listen_cue","unavailable");}
-        finally{if(tone!=null){try{tone.stop();}catch(RuntimeException ignored){}tone.release();}}
+        finally{if(tone!=null)tone.release();}
     }
     private void handleTools(Socket socket,JSONObject call) throws Exception{
         if(call==null)return;
@@ -258,6 +408,7 @@ final class GeminiLiveClient implements VoiceSession {
         try{
             JSONObject msg=first;
             while(!cancelled){
+                socket.check();
                 if(msg.has("toolCall")){handleTools(socket,msg.optJSONObject("toolCall"));deadline=Math.min(sessionDeadline,SystemClock.elapsedRealtime()+90000);}
                 JSONObject c=msg.optJSONObject("serverContent");
                 if(c!=null){
@@ -280,6 +431,7 @@ final class GeminiLiveClient implements VoiceSession {
                             track.play();event("playback_started","PCM 24000");state("Sto rispondendo…");
                         }
                         for(int offset=0;offset<audio.length&&!cancelled;){
+                            socket.check();
                             if(SystemClock.elapsedRealtime()>deadline)throw new IOException("Playback timeout");
                             int written=track.write(audio,offset,Math.min(1920,audio.length-offset),AudioTrack.WRITE_BLOCKING);
                             if(written<=0||written%2!=0)throw new IOException("Speaker write failed: "+written);
@@ -295,6 +447,7 @@ final class GeminiLiveClient implements VoiceSession {
             if(track!=null&&!cancelled&&complete){
                 long drain=SystemClock.elapsedRealtime()+5000;
                 while(!cancelled&&(track.getPlaybackHeadPosition()&0xffffffffL)<frames){
+                    socket.check();
                     if(SystemClock.elapsedRealtime()>drain)throw new IOException("Speaker drain timeout");
                     SystemClock.sleep(20);
                 }
