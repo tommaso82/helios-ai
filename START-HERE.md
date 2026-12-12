@@ -1,6 +1,6 @@
 # Friday / Helios AI — ripartire da qui
 
-Aggiornato 12 dicembre 2026. Friday Alpha 0.1 compilata, APK pubblicato; il proprietario conferma installazione. Primo test fisico dell'Alpha ancora da effettuare. Le prove dei prototipi precedenti non equivalgono a prove dell'app integrata.
+Aggiornato 12 dicembre 2026. Friday Alpha 0.1 compilata, APK pubblicato; il proprietario conferma installazione. Primo test fisico Alpha: conversazione, lettura/modifica volume e creazione sveglia riuscite secondo operatore. Hey Friday non si attiva; selettore HOME ricorrente; disabilitazione sveglia non conclusiva. Log ancora da acquisire. Vedi ultimo checkpoint in ALPHA-0.1 e PROJECT-HANDOVER.
 
 ## Ordine di lettura senza la chat originale
 1. [Passaggio di consegne](docs/PROJECT-HANDOVER.md): obiettivo, decisioni, cronologia, branch, audio, sorgenti, rischi, roadmap.
