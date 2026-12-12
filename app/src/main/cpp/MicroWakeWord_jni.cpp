@@ -78,7 +78,19 @@ static void nativeDestroy(JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
     delete engine;
 }
 
+static jboolean nativeResetChecked(JNIEnv*, jclass, jlong handle) {
+    return handle && reinterpret_cast<MicroWakeWordEngine*>(handle)->resetChecked() ? JNI_TRUE : JNI_FALSE;
+}
+static void nativeEnableRawStream(JNIEnv*, jclass, jlong handle) {
+    if(handle)reinterpret_cast<MicroWakeWordEngine*>(handle)->enableRawStream();
+}
+static jint nativeLastRaw(JNIEnv*, jclass, jlong handle) {
+    return handle ? reinterpret_cast<MicroWakeWordEngine*>(handle)->lastRaw() : -1;
+}
 static const JNINativeMethod methods[] = {
+    {"nativeResetChecked", "(J)Z", reinterpret_cast<void*>(nativeResetChecked)},
+    {"nativeEnableRawStream", "(J)V", reinterpret_cast<void*>(nativeEnableRawStream)},
+    {"nativeLastRaw", "(J)I", reinterpret_cast<void*>(nativeLastRaw)},
     {"nativeCreate", "(Ljava/nio/ByteBuffer;IIFI)J", reinterpret_cast<void*>(nativeCreate)},
     {"nativeProcessAudio", "(J[S)Z", reinterpret_cast<void*>(nativeProcessAudio)},
     {"nativeLastWindowMean", "(J)F", reinterpret_cast<void*>(nativeLastWindowMean)},

@@ -4,12 +4,18 @@ package pl.mateusz.helios;
 final class WakeCaptureClock {
     private final int rate;
     private long frame=-1,nanos,driftNs;
+    private String rejection="none";
+    String rejection(){return rejection;}
     long driftNs(){return driftNs;}
     WakeCaptureClock(int rate){this.rate=rate;}
     long duration(long frames){return frames*1_000_000_000L/rate;}
     boolean update(long frame,long nanos,long now){
-        if(frame<0||nanos<=0||nanos>now+50_000_000L||now-nanos>2_000_000_000L)return false;
-        if(this.frame>=0&&(frame<=this.frame||nanos<=this.nanos))return false;
+        if(frame<0){rejection="negative_frame";return false;}
+        if(nanos<=0){rejection="nonpositive_time";return false;}
+        if(nanos>now+50_000_000L){rejection="future";return false;}
+        if(now-nanos>2_000_000_000L){rejection="old";return false;}
+        if(this.frame>=0&&(frame<=this.frame||nanos<=this.nanos)){rejection="nonadvancing";return false;}
+        rejection="none";
         driftNs=this.frame<0?0:nanos-time(frame);
         this.frame=frame;this.nanos=nanos;return true;
     }

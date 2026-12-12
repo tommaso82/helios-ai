@@ -61,6 +61,10 @@ public:
      * Reset all internal state (frontend, feature buffer, detection state).
      */
     void reset();
+    // Raw-stream mode separates model inference from Java's acceptance gate.
+    void enableRawStream() { rawStream_ = true; }
+    bool resetChecked();
+    int lastRaw() const { return lastWindowMean_ < 0.f ? -1 : interpreter_->output(0)->data.uint8[0]; }
     float lastWindowMean() const { return lastWindowMean_; }
     int lastIgnoreWindows() const { return lastIgnoreWindows_; }
 
@@ -112,6 +116,7 @@ private:
     int ignoreWindows_ = 0;
 
     bool initialized_ = false;
+    bool rawStream_ = false;
 };
 
 #endif // MICRO_WAKE_WORD_ENGINE_H

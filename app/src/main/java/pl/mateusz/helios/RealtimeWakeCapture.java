@@ -38,7 +38,11 @@ final class RealtimeWakeCapture {
     private final float cutoff;
     private final int window;
     private final ByteBuffer model;
-    private final boolean detailed;
+    private final boolean detailed,rapid;
+    private final RapidWakeGate gate;
+    private boolean checkedResetAllowed;
+    private volatile long timestampRejected,timestampErrors;
+    private volatile String timestampReason="none";
     private final WakeBlockQueue queue;
     private final AudioManager audio;
     private final RealtimeWakeMetrics metrics=new RealtimeWakeMetrics();
@@ -63,6 +67,7 @@ final class RealtimeWakeCapture {
         blockFrames=rate/50;blockSamples=blockFrames*channels;blockBytes=blockSamples*2;
         queue=new WakeBlockQueue(QUEUE_BLOCKS,blockSamples);
         audio=(AudioManager)c.getSystemService(Context.AUDIO_SERVICE);
+        rapid=AlphaPrefs.rapidWake(c);gate=new RapidWakeGate(window,cutoff);
         detailed=log!=null&&(trial!=null||AlphaPrefs.wakeDiagnostics(c));
     }
     private boolean active(){return !closing&&!muted&&!stopped.getAsBoolean()&&failure==null;}
@@ -72,8 +77,16 @@ final class RealtimeWakeCapture {
         if(engine!=0){long old=engine;engine=0;MicroWakeWord.nativeDestroy(old);}
         engine=MicroWakeWord.nativeCreate(model,16000,10,cutoff,window);
         if(engine==0)throw new IllegalStateException("Wake engine unavailable");
+        if(rapid)MicroWakeWord.nativeEnableRawStream(engine);
+        gate.reset();
+    }
+    private void resetEngine(){
+        if(checkedResetAllowed&&engine!=0&&MicroWakeWord.nativeResetChecked(engine)){gate.reset();emit("wake_reset method=in_place");}
+        else {newEngine();emit("wake_reset method=recreate");}
     }
     boolean listen(String selected) throws Exception {
+        // Jarvis is newly introduced: its resource initializer/reset parity is not yet validated.
+        checkedResetAllowed="friday".equals(selected)||"nabu".equals(selected);
         try {
             if(!active()||audio.isMicrophoneMute())return false;
             newEngine();
@@ -175,12 +188,18 @@ final class RealtimeWakeCapture {
                 if(end>=nextTimestamp){
                     nextTimestamp=end+250_000_000L;
                     try{
-                        if(recorder.getTimestamp(stamp,AudioTimestamp.TIMEBASE_MONOTONIC)==AudioRecord.SUCCESS&&
-                            clock.update(stamp.framePosition,stamp.nanoTime,end)){
-                            driftNs=clock.driftNs();timestampUpdates++;
-                            if(Math.abs(driftNs)>100_000_000L){queue.invalidate();}
-                        }
-                    }catch(RuntimeException ignored){}
+                        int rc=recorder.getTimestamp(stamp,AudioTimestamp.TIMEBASE_MONOTONIC);
+                        long queryNow=System.nanoTime();
+                        if(rc==AudioRecord.SUCCESS){
+                            if(clock.update(stamp.framePosition,stamp.nanoTime,queryNow)){
+                                driftNs=clock.driftNs();timestampUpdates++;
+                                if(Math.abs(driftNs)>100_000_000L){queue.invalidate();}
+                            }else{
+                                timestampRejected++;timestampReason=clock.rejection();
+                                if(timestampRejected<=3||timestampRejected%120==0)emit("wake_timestamp rejected="+timestampReason+" frame="+stamp.framePosition+" stamp_ns="+stamp.nanoTime+" now_ns="+queryNow+" delta_ns="+(queryNow-stamp.nanoTime));
+                            }
+                        }else {timestampErrors++;timestampReason="status_"+rc;}
+                    }catch(RuntimeException ignored){timestampErrors++;timestampReason="exception";}
                 }
                 boolean anchored=clock.anchored(first,end);
                 long firstNs=anchored?clock.time(first):clock.estimate(end,n);
@@ -242,7 +261,7 @@ final class RealtimeWakeCapture {
                     if(monitor!=null&&monitor.due(now)){
                         String details="profile="+WakeCaptureOptions.name(profile)+" source="+source+" session="+recorder.getAudioSessionId()+
                             " reader_nice="+(readerPriority==Integer.MAX_VALUE?"n/d":Integer.toString(readerPriority))+" raw_frame_rate="+Math.round(rateMeasured)+" rate_valid="+rateValidated+" read_frames="+framesRead+
-                            " timestamp_updates="+timestampUpdates+" timestamp_drift_us="+driftNs/1000L+
+                            " rapid="+rapid+" timestamp_updates="+timestampUpdates+" timestamp_rejected="+timestampRejected+" timestamp_errors="+timestampErrors+" timestamp_reason="+timestampReason+" timestamp_drift_us="+driftNs/1000L+
                             " short_reads="+shortReads+" zero_reads="+zeroReads+" queued_blocks="+queue.size()+
                             " queue_high_water="+queue.highWater()+" dropped_blocks="+queue.droppedBlocks()+
                             " dropped_samples="+queue.droppedSamples()+" discontinuities="+queue.discontinuities()+
@@ -273,7 +292,7 @@ final class RealtimeWakeCapture {
                 if(lastEpoch!=-1){
                     if(now-resetWindow>10_000_000_000L){resets=0;resetWindow=now;}
                     if(++resets>5){fail("repeated_discontinuity");break;}
-                    newEngine(); // nativeReset does not explicitly reset persistent TFLM variables.
+                    resetEngine();
                     emit("wake_discontinuity reset_engine epoch="+b.epoch);
                 }
                 lastEpoch=b.epoch;offset=0;readyEpoch=-1;if(fir!=null)fir.reset();
@@ -298,11 +317,14 @@ final class RealtimeWakeCapture {
                 long begin=System.nanoTime();
                 if(begin-frameEnqueued>MAX_WAIT_NS||(frameAnchored&&begin-frameTime>MAX_PCM_AGE_NS)){queue.discard(b);break;}
                 boolean hit=MicroWakeWord.nativeProcessAudio(engine,frame);
+                int raw=rapid?MicroWakeWord.nativeLastRaw(engine):-1;
+                // Keep inference running during startup, but never accept a hit before rate validation.
+                if(rapid)hit=gate.step(raw,rateValidated);
                 long finished=System.nanoTime();
                 if(detailed)metrics.inference(finished-begin);
                 if(!active()||!queue.current(b.epoch))break;
-                float score=MicroWakeWord.nativeLastWindowMean(engine);
-                int ignore=MicroWakeWord.nativeLastIgnoreWindows(engine);
+                float score=rapid?(raw<0?-1f:gate.lastScore()):MicroWakeWord.nativeLastWindowMean(engine);
+                int ignore=rapid?(gate.ready()?0:-1):MicroWakeWord.nativeLastIgnoreWindows(engine);
                 if(score>=0&&ignore>=0&&rateValidated)readyEpoch=b.epoch;
                 if(hit&&!rateValidated){emit("wake_rejected rate_unverified");queue.invalidate();break;}
                 // Reject a candidate whose frame became stale while inference was running.

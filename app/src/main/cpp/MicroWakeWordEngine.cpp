@@ -247,7 +247,7 @@ bool MicroWakeWordEngine::processFeatureFrame(const int8_t* features) {
     }
 
     // Check for detection
-    if (checkDetection()) {
+    if (checkDetection() && !rawStream_) {
         LOGI(LOG_TAG, "Wake word detected");
         resetDetectionState();
         return true;
@@ -282,4 +282,12 @@ void MicroWakeWordEngine::reset() {
     resetDetectionState();
     currentStrideStep_ = 0;
     frontend_.reset();
+}
+
+bool MicroWakeWordEngine::resetChecked() {
+    if (!initialized_ || interpreter_->Reset() != kTfLiteOk) return false;
+    reset();
+    lastWindowMean_ = -1.f;
+    lastIgnoreWindows_ = -100;
+    return true;
 }
