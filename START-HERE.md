@@ -1,3 +1,27 @@
+# Friday Alpha 0.5.0 — START HERE (12 dicembre 2026)
+
+**Stato corrente: M0, ramo progettuale/documentale.** L'utente ha scelto di saltare la release separata 0.4.4 e passare a una infrastruttura audio persistente ispirata a Google. Nessuna 0.5 implementata o compilata. La base applicativa rimane la 0.4.3 c18cc37b784fcf314cfdae50b74729efb568d177; alpha-0.4.3 e main non vanno modificati per questa migrazione.
+
+## Leggere in quest'ordine
+
+1. [Specifica 0.5: architettura, macchina a stati, DSP, test e milestone](docs/SPEC-ALPHA-0.5.0-PERSISTENT-AUDIO.md).
+2. [Checkpoint fisico 0.4.3: log, bug, confronto Helios](docs/CHECKPOINT-ALPHA-0.4.3-2026-12-12.md).
+3. [Audit Google: provider audio, WebRTC, gRPC, root e limiti](docs/AUDIT-GOOGLE-AUDIO-IPC-2026-12-12.md).
+4. [0.4.3](docs/ALPHA-0.4.3.md), [checkpoint 0.4.2](docs/CHECKPOINT-ALPHA-0.4.2-2026-12-12.md), [reset](docs/AUDIT-RESET-WAKE-FRIDAY-2026-12-12.md), [macchina Google](docs/AUDIT-GOOGLE-HOTWORD-STATE-2026-12-12.md), [handover](docs/HANDOVER-AUDIO-2026-12-12.md), [Google audio](docs/SPEC-NATIVE-AUDIO-FRIDAY-2026-12-12.md), [MT8167](docs/SPEC-VENDOR-AUDIO-MT8167-FRIDAY-2026-12-12.md).
+5. Laboratori nei rispettivi rami: lab/wake-unified (docs/LAB-WAKE-UNIFIED.md, checkpoint 9bfa4814aae380c8222fca13213740ba6b427202); lab/wake-reset-equivalence (docs/LAB-WAKE-RESET-EQUIVALENCE.md, b4a752d68f67c63343be1704da5cece5595e76ea). Non mergiare automaticamente i lab.
+
+## Riprendere da qualsiasi postazione
+
+Aprire repository tommaso82/helios-ai, ramo alpha-0.5.0, verificare HEAD reale e leggere questi documenti. Non dedurre lo stato da un vecchio START-HERE riportato in chat. Per ora il dispositivo ha la 0.4.3 installata con reinstallazione pulita per firma incompatibile; l'ultima prova Nabu ha due hit, conversazioni funzionanti ma timeout45s in silenzio, cue guasto e una raffica iniziale di discontinuità. Non occorre altro reverse engineering o root per M1. Non apportare modifiche al codice senza mandato esplicito; prima discutere il design. Quando autorizzato, implementare M1 con scope limitato, poi M2. Preservare rollback e configurazione stock. Nessuna promessa di equivalenza Google.
+
+Materiali proprietari non versionati: mediashell.apk e due librerie, dump package; hash e procedura di recupero nell'audit. Dati di sessione, log grezzi, token, chiavi non vanno in Git. I documenti contengono le osservazioni necessarie per ripartire senza gli allegati.
+
+**Primo task tecnico (quando autorizzato):** estrarre un unico CaptureOwner persistente dalla pipeline native 48k stereo source7, conservando invarianti e gate, progettare test host/ARM e prova fisica prima di collegare Gemini. Non portare simultaneamente tutto WebRTC. Gestire la conversazione e il beep in M2; valutare VAD/DSP in M3/M4.
+
+---
+
+## Archivio storico (non stato corrente)
+
 # Friday Alpha 0.4.2 — checkpoint aggiornato, 12 dicembre 2026
 
 **Supplemento corrente (reset e memoria neurale):** [audit e piano di validazione 0.4.3](docs/AUDIT-RESET-WAKE-FRIDAY-2026-12-12.md). Reset TFLM in-place candidato, campo recettivo Hey Friday 1,99 s; prova numerica ARM e warm-up empirico ancora da effettuare. Nessuna 0.4.3 implementata.
