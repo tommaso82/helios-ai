@@ -18,6 +18,7 @@ final class AlphaPrefs {
     static boolean persistentAudio(Context c){return get(c).getBoolean("persistent_audio",true);}
     static boolean rapidWake(Context c){return get(c).getBoolean("wake_rapid",true);}
     static boolean listenCue(Context c){return get(c).getBoolean("listen_cue",true);}
+    static int listenCueVolume(Context c){return WakeOptions.cueVolume(get(c).getInt("listen_cue_volume",WakeOptions.DEFAULT_CUE_VOLUME));}
     static boolean timed(Context c){return get(c).getBoolean("timed",false);}
     static String wakeLabel(Context c){return WakeOptions.label(wake(c));}
 }

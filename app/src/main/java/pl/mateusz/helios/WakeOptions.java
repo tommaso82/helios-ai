@@ -1,6 +1,8 @@
 package pl.mateusz.helios;
 final class WakeOptions {
     static final int AUTO=0, OFF=1, ON=2;
+    static final int DEFAULT_CUE_VOLUME=85;
+    static int cueVolume(int value){return value>=1 && value<=100?value:DEFAULT_CUE_VOLUME;}
     static final String[] IDS={"friday","nabu","jarvis"};
     static final String[] LABELS={"Hey Friday","Okay Nabu","Hey Jarvis"};
     static int index(String model){for(int i=0;i<IDS.length;i++)if(IDS[i].equals(model))return i;return 0;}

@@ -13,6 +13,13 @@ public class WakeOptionsTest {
         assertEquals(100,WakeOptions.remaining(-100));
         assertEquals(0,WakeOptions.remaining(0));
     }
+    @Test public void cueVolumeDefaultsAndBounds(){
+        assertEquals(85,WakeOptions.DEFAULT_CUE_VOLUME);
+        assertEquals(85,WakeOptions.cueVolume(-1));
+        assertEquals(85,WakeOptions.cueVolume(0));
+        assertEquals(85,WakeOptions.cueVolume(101));
+        for(int i=1;i<=100;i++)assertEquals(i,WakeOptions.cueVolume(i));
+    }
     @Test public void monitorTracksPeakRearmAndPartialHit(){
         ArrayList<String> lines=new ArrayList<>();
         WakeMonitor m=new WakeMonitor(1000,lines::add);

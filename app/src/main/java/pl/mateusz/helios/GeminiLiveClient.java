@@ -371,12 +371,13 @@ final class GeminiLiveClient implements VoiceSession {
         }
     }
     private void playListenCue(){
+        final int volume=AlphaPrefs.listenCueVolume(context);
         ToneGenerator tone=null;
         try{
-            tone=new ToneGenerator(AudioManager.STREAM_MUSIC,70);
+            tone=new ToneGenerator(AudioManager.STREAM_MUSIC,volume);
             if(!tone.startTone(ToneGenerator.TONE_PROP_BEEP,120))throw new IOException("cue unavailable");
             SystemClock.sleep(150);
-            event("listen_cue","started=true duration_ms=120");
+            event("listen_cue","started=true duration_ms=120 volume="+volume);
         }catch(Exception e){event("listen_cue","unavailable");}
         finally{if(tone!=null)tone.release();}
     }

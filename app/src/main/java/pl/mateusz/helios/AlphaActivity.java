@@ -16,7 +16,7 @@ public final class AlphaActivity extends Activity {
     private EditText key,model;
     private Spinner wake,voice,wakeSource,liveSource;
     private CheckBox timed, wakeDiagnostics, rapidWake, listenCue, persistentAudio;
-    private Spinner fridayCutoff,nabuCutoff,jarvisCutoff,aec,ns,agc,wakeProfile,wakeChannel;
+    private Spinner fridayCutoff,nabuCutoff,jarvisCutoff,aec,ns,agc,wakeProfile,wakeChannel,cueVolume;
     private TextView status,google;
     private String pending;
     @Override public void onCreate(Bundle b){
@@ -46,6 +46,9 @@ public final class AlphaActivity extends Activity {
         wakeDiagnostics=new CheckBox(this);wakeDiagnostics.setText("Diagnostica wake continua (1 s)");wakeDiagnostics.setChecked(AlphaPrefs.wakeDiagnostics(this));l.addView(wakeDiagnostics);
         rapidWake=new CheckBox(this);rapidWake.setText("Riarmo rapido (sperimentale; solo Realtime/Native)");rapidWake.setChecked(AlphaPrefs.rapidWake(this));l.addView(rapidWake);
         listenCue=new CheckBox(this);listenCue.setText("Segnale acustico di ascolto Gemini");listenCue.setChecked(AlphaPrefs.listenCue(this));l.addView(listenCue);
+        String[] cueVolumes=new String[100];
+        for(int i=0;i<cueVolumes.length;i++)cueVolumes[i]=(i+1)+"%";
+        cueVolume=picker(l,"Volume segnale acustico",cueVolumes,AlphaPrefs.listenCueVolume(this)-1);
         fridayCutoff=cutoffPicker(l,"Soglia Hey Friday",AlphaPrefs.wakeCutoff(this,"friday"));
         nabuCutoff=cutoffPicker(l,"Soglia Okay Nabu",AlphaPrefs.wakeCutoff(this,"nabu"));
         jarvisCutoff=cutoffPicker(l,"Soglia Hey Jarvis",AlphaPrefs.wakeCutoff(this,"jarvis"));
@@ -94,7 +97,7 @@ public final class AlphaActivity extends Activity {
     private void saveWakeOptions(){
         AlphaPrefs.get(this).edit().putInt("wake_profile",wakeProfile.getSelectedItemPosition()).putInt("wake_channel",wakeChannel.getSelectedItemPosition()).putBoolean("wake_diagnostics",wakeDiagnostics.isChecked())
             .putInt("cutoff_friday",cutoffValue(fridayCutoff)).putInt("cutoff_nabu",cutoffValue(nabuCutoff)).putInt("cutoff_jarvis",cutoffValue(jarvisCutoff))
-            .putBoolean("wake_rapid",rapidWake.isChecked()).putBoolean("listen_cue",listenCue.isChecked()).putBoolean("persistent_audio",persistentAudio.isChecked())
+            .putBoolean("wake_rapid",rapidWake.isChecked()).putBoolean("listen_cue",listenCue.isChecked()).putInt("listen_cue_volume",WakeOptions.cueVolume(cueVolume.getSelectedItemPosition()+1)).putBoolean("persistent_audio",persistentAudio.isChecked())
             .putInt("wake_effect_aec",aec.getSelectedItemPosition()).putInt("wake_effect_ns",ns.getSelectedItemPosition())
             .putInt("wake_effect_agc",agc.getSelectedItemPosition()).apply();
     }

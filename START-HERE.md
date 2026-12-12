@@ -1,3 +1,9 @@
+# Friday Alpha 0.5.1 — checkpoint corrente
+
+La 0.5.0 ha superato CI e ha risultati fisici positivi con Friday e gemini-3.1-flash-live-preview, con problemi residui documentati. Microfix 0.5.1: bip parametrico, default85%, CI e verifica fisica da completare. Leggere prima [checkpoint 0.5.0/0.5.1 e prossima integrazione sveglia](docs/CHECKPOINT-ALPHA-0.5.1-2026-12-12.md), poi [architettura 0.5.0](docs/ALPHA-0.5.0.md). Le sezioni seguenti sono storiche. Branch alpha-0.5.0, main e alpha-0.4.3 invariati.
+
+---
+
 # Friday Alpha 0.5.0 — checkpoint implementazione
 
 **Stato corrente:** prima implementazione candidata M1/M2 + WebRTC VAD anticipato. Leggere [ALPHA-0.5.0.md](docs/ALPHA-0.5.0.md) per architettura effettiva, limiti, configurazione, build e collaudo. Non confondere con la precedente proposta M0 sotto. Verificare HEAD e risultato della run GitHub Actions; nessuna prova fisica della 0.5 ancora. Il codice stock Google non è stato modificato. Se il build non passa, correggere sul solo ramo alpha-0.5.0; se passa, installare/collaudare Nabu con persistent ON prima di altri DSP. [Provenienza VAD](docs/WEBRTC-VAD-PROVENANCE.md).
