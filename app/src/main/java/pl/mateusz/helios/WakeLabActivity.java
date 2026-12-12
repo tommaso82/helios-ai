@@ -65,16 +65,17 @@ public final class WakeLabActivity extends Activity {
         WakeLabAnalysis a=null;
         try{
             a=new WakeLabAnalysis(this,this::check);
+            boolean complete=true;
             if(compare){
-                for(int source:new int[]{7,1,6,9})stage(a,meta,"friday",source,false,5,7,false,false,true);
-                stage(a,meta,"friday",7,true,5,7,false,false,true);
+                for(int source:new int[]{7,1,6,9})complete &= stage(a,meta,"friday",source,false,5,7,false,false,true);
+                complete &= stage(a,meta,"friday",7,true,5,7,false,false,true);
             }else{
-                stage(a,meta,"friday",7,false,20,7,false,false,false);
-                stage(a,meta,"nabu",7,false,10,7,false,false,false);
-                stage(a,meta,"friday",7,false,5,10,true,false,false);
-                stage(a,meta,"negative",7,false,4,15,false,true,false);
+                complete &= stage(a,meta,"friday",7,false,20,7,false,false,false);
+                complete &= stage(a,meta,"nabu",7,false,10,7,false,false,false);
+                complete &= stage(a,meta,"friday",7,false,5,10,true,false,false);
+                complete &= stage(a,meta,"negative",7,false,4,15,false,true,false);
             }
-            check();meta.append("suite_complete=true\n");
+            check();meta.append("suite_complete=").append(complete).append("\n");
         }catch(Exception|LinkageError e){meta.append("suite_complete=false reason=").append(e.getClass().getSimpleName()).append(" ").append(e.getMessage()).append("\n");}
         finally{
             try{
@@ -100,17 +101,21 @@ public final class WakeLabActivity extends Activity {
             new android.app.AlertDialog.Builder(this).setTitle("Report (anche via adb run-as)").setMessage(o.toString("UTF-8")).setPositiveButton("OK",null).show();
         }catch(IOException e){setStatus("Nessun report ancora.");}
     }
-    private void stage(WakeLabAnalysis a,StringBuilder meta,String kind,int source,boolean off,int n,int seconds,boolean pair,boolean negative,boolean profile){
+    private boolean stage(WakeLabAnalysis a,StringBuilder meta,String kind,int source,boolean off,int n,int seconds,boolean pair,boolean negative,boolean profile){
         check();String tag=kind+"_s"+source+(off?"_off":"_auto")+(pair?"_pair":"")+(profile?"_profile":"");
         ArrayList<short[]> clips=new ArrayList<>(n);
         try{
             capture(meta,tag,kind,source,off,n,seconds,pair,negative,clips);
             check();setCue("ANALISI");setStatus(tag+": analisi locale");
-            for(int i=0;i<clips.size();i++){check();a.clip(tag,kind,clips.get(i),CUE,pair,negative,profile,i);clips.set(i,null);}
-            meta.append("stage=").append(tag).append(" complete=").append(n).append("\n");
+            meta.append("memory_before_analysis ").append(tag).append(" pss_kb=").append(Debug.getPss()).append("\n");
+            for(int i=0;i<clips.size();i++){check();a.clip(tag,kind,clips.get(i),CUE,pair?secondCue(i):-1,negative,profile,i);clips.set(i,null);}
+            meta.append("stage=").append(tag).append(" complete=").append(n).append(" pss_kb=").append(Debug.getPss()).append("\n");
+            return true;
         }catch(Exception e){
             meta.append("stage=").append(tag).append(" INCOMPLETE captured=").append(clips.size()).append(" reason=").append(e.getMessage()).append("\n");
             if(cancelled||muteChanged||!resumed)throw new IllegalStateException("cancelled_or_mute_transition",e);
+            if(e.getMessage()!=null&&(e.getMessage().contains("divergence")||e.getMessage().startsWith("native_")||e.getMessage().equals("inference_count")))throw new IllegalStateException("analysis_invariant_failed",e);
+            return false;
         }finally{clips.clear();}
     }
     private void capture(StringBuilder meta,String tag,String kind,int source,boolean off,int n,int seconds,boolean pair,boolean negative,ArrayList<short[]> clips)throws Exception{
@@ -166,9 +171,9 @@ public final class WakeLabActivity extends Activity {
             long discarded=0;
             while(discarded<RATE||!policyReady){
                 check();if(captureFault!=null)throw new IllegalStateException(captureFault);
-                direct.clear();int b=r.read(direct,BLOCK*4,AudioRecord.READ_BLOCKING);lastRead=System.nanoTime();
-                if(b<0||b%BLOCK_ALIGNMENT()!=0)throw new IllegalStateException("startup_read_"+b);
-                if(b==0){Thread.sleep(5);continue;}discarded+=b/4;framePosition+=b/4;
+                direct.clear();int b=r.read(direct,BLOCK*4,AudioRecord.READ_BLOCKING);
+                if(b<0||b>BLOCK*4||b%4!=0)throw new IllegalStateException("startup_read_"+b);
+                if(b==0){Thread.sleep(5);continue;}lastRead=System.nanoTime();discarded+=b/4;framePosition+=b/4;
                 if(lastRead-start>3_000_000_000L&&!policyReady)throw new IllegalStateException("startup_policy_timeout");
             }
             if(off&&(!effect.hasControl()||effect.getEnabled()))throw new IllegalStateException("AEC_off_not_retained");
@@ -185,7 +190,7 @@ public final class WakeLabActivity extends Activity {
                 while(pos<pcm.length){
                     check();if(captureFault!=null)throw new IllegalStateException(captureFault);
                     int ms=pos/2*1000/RATE;
-                    int nextPhase=negative?0:ms<CUE?Math.min(3,ms/1000):pair&&ms>=6500?6:ms>=CUE+2500?5:4;
+                    int nextPhase=negative?0:ms<CUE?Math.min(3,ms/1000):pair&&ms>=secondCue(trial)?6:ms>=CUE+(pair?1000:2500)?5:4;
                     if(nextPhase!=phase){phase=nextPhase;
                         if(negative)setCue(trial<2?"SILENZIO":"PARLA NORMALE (no wake word)");
                         else if(phase<=3)setCue("Attendi "+Math.max(1,4-phase));
@@ -193,9 +198,10 @@ public final class WakeLabActivity extends Activity {
                         else setCue("Silenzio");
                     }
                     direct.clear();int bytes=r.read(direct,Math.min(BLOCK*4,(pcm.length-pos)*2),AudioRecord.READ_BLOCKING);
-                    long now=System.nanoTime();lastRead=now;
+                    long now=System.nanoTime();
                     if(bytes<0||bytes%4!=0||bytes>BLOCK*4||bytes/2>pcm.length-pos)throw new IllegalStateException("read_"+bytes);
                     if(bytes==0){zeros++;Thread.sleep(5);continue;}
+                    lastRead=now;
                     if(bytes!=BLOCK*4)shortReads++;
                     sb.position(0);sb.get(block,0,bytes/2);System.arraycopy(block,0,pcm,pos,bytes/2);pos+=bytes/2;
                     if(now>=nextTs){
@@ -210,7 +216,9 @@ public final class WakeLabActivity extends Activity {
                     if(pos>=RATE*4&&now-clipStart>0&&pos/2*1e9/(now-clipStart)>RATE*1.5)throw new IllegalStateException("sample_flood");
                 }
                 check();if(captureFault!=null)throw new IllegalStateException(captureFault);
-                double rate=seconds*RATE*1e9/(System.nanoTime()-clipStart);
+                long clipEnd=System.nanoTime();
+                if(am.isMicrophoneMute()||!"false".equals(WakeWordListener.clientSilenced(r))||!WakeWordListener.routed(r).equals(route))throw new IllegalStateException("end_policy_or_route_invalid");
+                double rate=seconds*RATE*1e9/(clipEnd-clipStart);
                 if(Math.abs(rate/RATE-1)>.05)throw new IllegalStateException("clip_rate_mismatch "+Math.round(rate));
                 if(off&&(!effect.hasControl()||effect.getEnabled()))throw new IllegalStateException("AEC_changed");
                 minRate=Math.min(minRate,rate);maxRate=Math.max(maxRate,rate);clips.add(pcm);
@@ -226,5 +234,5 @@ public final class WakeLabActivity extends Activity {
         }
     }
     private static int AudioEffectSuccess(){return android.media.audiofx.AudioEffect.SUCCESS;}
-    private static int BLOCK_ALIGNMENT(){return 4;}
+    private static int secondCue(int trial){return CUE+new int[]{1500,2000,2500,3000,3500}[trial%5];}
 }
