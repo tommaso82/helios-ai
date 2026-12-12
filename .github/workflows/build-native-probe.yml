@@ -36,14 +36,14 @@ jobs:
           (cd build/dex && zip -q ../unsigned.apk classes.dex)
           "$BT/zipalign" -f 4 build/unsigned.apk build/aligned.apk
           keytool -genkeypair -keystore build/debug.jks -storepass android -keypass android -alias androiddebugkey -dname "CN=Helios Probe" -keyalg RSA -keysize 2048 -validity 10000
-          "$BT/apksigner" sign --ks build/debug.jks --ks-pass pass:android --key-pass pass:android --out dist/helios-bridge-probe-v03.apk build/aligned.apk
-          "$BT/apksigner" verify --verbose dist/helios-bridge-probe-v03.apk
-          "$BT/aapt" dump badging dist/helios-bridge-probe-v03.apk | tee dist/apk-info.txt
+          "$BT/apksigner" sign --ks build/debug.jks --ks-pass pass:android --key-pass pass:android --out dist/helios-bridge-probe-v031.apk build/aligned.apk
+          "$BT/apksigner" verify --verbose dist/helios-bridge-probe-v031.apk
+          "$BT/aapt" dump badging dist/helios-bridge-probe-v031.apk | tee dist/apk-info.txt
           grep -F "package: name='pl.mateusz.helios.probe'" dist/apk-info.txt
-          (cd dist && sha256sum helios-bridge-probe-v03.apk > SHA256SUMS)
+          (cd dist && sha256sum helios-bridge-probe-v031.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: helios-bridge-probe-v03
+          name: helios-bridge-probe-v031
           path: dist/
           if-no-files-found: error
           retention-days: 30

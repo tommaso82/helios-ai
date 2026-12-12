@@ -43,6 +43,24 @@ final class TimedProtocol {
     static byte[] first(List<Field> f,int n){for(Field x:f)if(x.n==n&&x.w==2)return x.b;return null;}
     static long integer(List<Field> f,int n,long fallback){for(Field x:f)if(x.n==n&&x.w==0)return x.value;return fallback;}
     static long requestId(List<Field> result){byte[] b=first(result,1);if(b==null)return -1;return integer(parse(b),1,-1);}
+    // The launcher handles the timed-events response payload without gating on field 2.
+    static byte[][] listResponse(List<Field> result){
+        byte[] response=first(result,7);
+        if(response==null)return null;
+        byte[] lists=first(parse(response),1);
+        if(lists==null)return null;
+        List<Field> pair=parse(lists);
+        return new byte[][]{first(pair,1),first(pair,2)};
+    }
+    static String shape(List<Field> fields){
+        StringBuilder out=new StringBuilder();
+        for(int i=0;i<Math.min(32,fields.size());i++){
+            Field f=fields.get(i);if(i>0)out.append(',');
+            out.append(f.n).append('/').append(f.w);
+            if(f.w==2)out.append(':').append(f.b.length);
+        }
+        return out.toString();
+    }
     static List<Event> events(byte[] list,boolean alarm){
         ArrayList<Event> out=new ArrayList<>();
         for(Field f:parse(list)){if(f.n!=1||f.w!=2)continue;if(out.size()>=100)throw new IllegalArgumentException("too many events");

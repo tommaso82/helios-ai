@@ -17,6 +17,12 @@ public final class TimedProtocolTest {
         List<TimedProtocol.Field> inner=TimedProtocol.parse(TimedProtocol.first(TimedProtocol.parse(del),23));
         byte[] wrapped=TimedProtocol.first(TimedProtocol.parse(TimedProtocol.first(inner,2)),1);
         require(Arrays.equals(TimedProtocol.first(TimedProtocol.parse(wrapped),1),alarm));
+        // Field 2 = 1 must not hide a structurally valid list response.
+        byte[] result=TimedProtocol.join(TimedProtocol.msg(1,TimedProtocol.num(1,id)),TimedProtocol.num(2,1),
+          TimedProtocol.msg(7,TimedProtocol.msg(1,TimedProtocol.join(TimedProtocol.msg(1,TimedProtocol.msg(1,alarm)),TimedProtocol.msg(2,new byte[0])))));
+        byte[][] lists=TimedProtocol.listResponse(TimedProtocol.parse(result));
+        require(lists!=null&&TimedProtocol.events(lists[0],true).size()==1&&lists[1].length==0);
+        require(TimedProtocol.listResponse(TimedProtocol.parse(TimedProtocol.num(2,1)))==null);
         boolean rejected=false;try{TimedProtocol.parse(new byte[]{10,127});}catch(IllegalArgumentException ex){rejected=true;}require(rejected);
         System.out.println("TimedProtocol tests passed");
     }

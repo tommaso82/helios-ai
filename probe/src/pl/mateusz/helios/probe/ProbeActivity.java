@@ -74,7 +74,7 @@ public final class ProbeActivity extends Activity {
         clearBindings(); if(eventsCallback!=null){eventsCallback.detach();eventsCallback=null;} coreBinder=null;mediaBinder=null;
         pending.clear();alarms=Collections.emptyList();timers=Collections.emptyList();alarmSnapshot=timerSnapshot=-1;readingEvents=false;listRequest=-1;eventWindow=0;
         final int g=++generation; report.setLength(0); start.setEnabled(false); alarmTest.setEnabled(false); volumeTest.setEnabled(false); refreshControls();
-        line(g,"Helios Bridge Probe v0.3 | Android "+Build.VERSION.RELEASE+" | UID "+android.os.Process.myUid());
+        line(g,"Helios Bridge Probe v0.3.1 | Android "+Build.VERSION.RELEASE+" | UID "+android.os.Process.myUid());
         try {AudioManager a=(AudioManager)getSystemService(AUDIO_SERVICE);
             line(g,"Android media="+a.getStreamVolume(AudioManager.STREAM_MUSIC)+"/"+a.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
             line(g,"Android alarm="+a.getStreamVolume(AudioManager.STREAM_ALARM)+"/"+a.getStreamMaxVolume(AudioManager.STREAM_ALARM));
@@ -274,16 +274,14 @@ public final class ProbeActivity extends Activity {
                 long id=TimedProtocol.requestId(fields);
                 String op=pending.remove(id);
                 if(op!=null){
-                    long status=TimedProtocol.integer(fields,2,0);
-                    line(g,op+" NATIVE RESULT id="+id+" status="+status+(status==0?" (success status)":" (nonzero status)"));
-                    if(id==listRequest&&readingEvents&&status==0){
-                        byte[] result7=TimedProtocol.first(fields,7);
-                        if(result7!=null){byte[] lists=TimedProtocol.first(TimedProtocol.parse(result7),1);
-                            if(lists!=null){List<TimedProtocol.Field> pair=TimedProtocol.parse(lists);
-                                byte[] a=TimedProtocol.first(pair,1),t=TimedProtocol.first(pair,2);
-                                if(a!=null)storeEvents(g,a,true);if(t!=null)storeEvents(g,t,false);
-                            }
-                        }
+                    long status=TimedProtocol.integer(fields,2,-1);
+                    line(g,op+" NATIVE RESULT id="+id+" field2="+status+" (meaning unverified) shape="+TimedProtocol.shape(fields));
+                    if(id==listRequest&&readingEvents){
+                        byte[][] lists=TimedProtocol.listResponse(fields);
+                        if(lists!=null){
+                            if(lists[0]!=null)storeEvents(g,lists[0],true);
+                            if(lists[1]!=null)storeEvents(g,lists[1],false);
+                        }else line(g,"LIST response has no recognized field 7 / field 1 list payload; awaiting timed-event updates");
                     }
                 }
             }
@@ -293,14 +291,14 @@ public final class ProbeActivity extends Activity {
                 byte[] a=TimedProtocol.first(f,1),t=TimedProtocol.first(f,2);
                 if(a!=null)storeEvents(g,a,true);if(t!=null)storeEvents(g,t,false);
             }
-            if(readingEvents&&alarmSnapshot>=0&&timerSnapshot>=0){readingEvents=false;line(g,"LIST complete");refreshControls();}
+            if(readingEvents&&alarmSnapshot>=0&&timerSnapshot>=0){readingEvents=false;line(g,"LIST complete: both snapshots received");refreshControls();}
         }catch(RuntimeException e){line(g,"Timed callback parse error: "+e.getClass().getSimpleName());}
     }
     private void storeEvents(int g,byte[] list,boolean alarm){
         List<TimedProtocol.Event> values=TimedProtocol.events(list,alarm);
         if(alarm){alarms=values;alarmSnapshot=SystemClock.elapsedRealtime();}
         else{timers=values;timerSnapshot=SystemClock.elapsedRealtime();}
-        line(g,(alarm?"ALARMS":"TIMERS")+" list count="+values.size());
+        line(g,(alarm?"ALARMS":"TIMERS")+" list count="+values.size()+" shape="+TimedProtocol.shape(TimedProtocol.parse(list)));
         for(TimedProtocol.Event e:values)line(g,e.label);
         refreshControls();
     }
