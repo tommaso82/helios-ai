@@ -1,5 +1,8 @@
 # Friday — audit nativo sveglie e timer, 12 dicembre 2026
 
+**Supplemento successivo:** [consolidamento](INTEGRATION-NATIVE-FINDINGS-2026-12-12.md), [dossier originale](RESEARCH-FRIDAY-HELIOS-DOSSIER-2026-12-12.md), §2–3. Op10 ora identificato come PreviewAlarmSoundRequest (payload field8 ancora ignoto); op11 impostazioni, readback Lbhd.7=Lbhe; enum suonerie e campo 20 asincrono ricostruiti, campo4 timer ancora ambiguo. CreateTimer RPC e ClientOp documentati, ingresso diretto non dimostrato; text.QUERY fallback soltanto. Le incertezze storiche sotto sono aggiornate da questi risultati, non da nuovi test fisici.
+
+
 ## Ripartenza e perimetro
 Base codice a04243630477a957c10b97239c2c725aa0ba3048, ramo alpha-0.5.0 (microfix 0.5.1). Audit statico offline, nessuna modifica applicativa, nessun test di mutazione sul dispositivo, nessun nuovo APK. Non cambiare wake, audio persistente, modello Live, bip parametrico, firmware o servizi Google. Obiettivo: preservare motore, quadrante, interfaccia e suonerie originali. Fonti storiche: NATIVE-BRIDGE-RESEARCH.md, SESSION-2026-12-12.md, VENDOR-APK-INVENTORY.md. La stabilità callback/MediaShell resta un requisito bloccante. Non usare il bridge sperimentale per sveglie essenziali.
 

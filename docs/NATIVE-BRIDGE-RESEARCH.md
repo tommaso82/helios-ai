@@ -1,5 +1,8 @@
 # Lenovo Smart Clock 2 (Helios) — native bridge research and MVP plan
 
+**Current handover:** see [0.5.2 physical checkpoint](ALPHA-0.5.2-TIMED.md), [consolidated independent research](INTEGRATION-NATIVE-FINDINGS-2026-12-12.md) and [original dossier](RESEARCH-FRIDAY-HELIOS-DOSSIER-2026-12-12.md). Historical plan below is preserved; current architecture uses structured timed requests, not a Google voice/text relay. Direct native timer creation still unresolved; text.QUERY is a candidate fallback only. No production certification.
+
+
 Snapshot: 2026-12-12. Target: LenovoCD-24502F, MT8167, Android 10/API 29, ARMv7, 1 GB RAM, 800×480, stock density 240. Preserve stock firmware, Google clock faces, alarm/timer engine, original Assistant and physical mute. No root required for the demonstrated Binder operations. ADB setup is separate from application requirements.
 
 ## Sources and reproducibility

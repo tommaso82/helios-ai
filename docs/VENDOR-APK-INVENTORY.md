@@ -1,5 +1,8 @@
 # Inventario forense APK stock — Lenovo Smart Clock 2
 
+**Supplemento:** [dossier del secondo agente](RESEARCH-FRIDAY-HELIOS-DOSSIER-2026-12-12.md) e [consolidamento](INTEGRATION-NATIVE-FINDINGS-2026-12-12.md). Ricalcolati SHA256 dei tre APK e due ELF disponibili: corrispondono ai riferimenti, ELF identici per hash alle entry ARMv7 MediaShell. OEM hash storico, non ricontrollato in questa sessione. Il dossier non riporta la sua tabella hash promessa; non confondere i nostri hash con un'identificazione indipendente dei file del collega.
+
+
 Checkpoint 12 dicembre 2026. Firmware 1.2.2_627_LenovoCD-24502F_ROW_2201050321. I quattro APK originali allegati sono stati riaperti in questa sessione: hash SHA-256 calcolati sui byte, dimensioni effettive e ZIP entries verificati. Consultati anche i quattro dump dumpsys package allegati. I file proprietari e i dump completi restano presso il proprietario, non nel repository pubblico. Non confondere i metadati verificati con un'analisi completa DEX/ELF: i simboli qui sotto sono stati ricercati come stringhe, non equivalgono a una decompilazione completa.
 
 | File locale | Byte | SHA-256 | DEX |

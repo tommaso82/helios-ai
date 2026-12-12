@@ -1,5 +1,8 @@
 # Friday — audit esteso delle capacità stock Helios (12 dicembre 2026)
 
+**Supplemento successivo:** [consolidamento](INTEGRATION-NATIVE-FINDINGS-2026-12-12.md) e [dossier integrale](RESEARCH-FRIDAY-HELIOS-DOSSIER-2026-12-12.md). Completati staticamente enum e mask Cast, ulteriori catene JNI, OEM hard tap, LED dock, quadrante filtrato, readback impostazioni allarme e op10; semantica seek in secondi ancora candidata. Nessun setter quadrante/notte o ingresso diretto CreateTimer provato. La parte storica sull'assenza dell'OEM si riferisce alla nostra precedente passata, non all'analisi del collega.
+
+
 ## Scopo e stato
 Estensione dell'audit statico [timed](AUDIT-TIMED-NATIVE-2026-12-12.md), su HEAD 1730cec4a9dd6ce38ff65c5b2f31132d12b9944b (Alpha 0.5.1). Non riscrivere il motore nativo; estendere le operazioni verificabili con il minor numero di test hardware. Questo è un checkpoint di ricerca, non una release: nessun comando sul clock, nessun codice app modificato, nessun nuovo APK. Le osservazioni statiche non sono attestazioni runtime. Conservare firmware, servizi Google, quadrante, suonerie, mute e sveglie. Non usare il bridge sperimentale per sveglie essenziali prima del collaudo di stabilità. Audio e falso follow-up rimandati (vedi audit timed).
 
