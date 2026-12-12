@@ -1,5 +1,8 @@
-## Alpha 0.5.2 — M1 candidate, non collaudata
-[Implementazione timed M1 e limiti](docs/ALPHA-0.5.2-TIMED.md). Enable/delete alarm, recurring, edit orario, list strutturato, callback decoding worker. Timer create e snooze/skip/stop ancora esclusi. Feature flag timed sperimentale; CI da verificare. Non installare per ora: collaudo hardware raggruppato dopo resto integrazione. Audio invariato.
+# Friday Alpha 0.5.2 — stato corrente, 12 dicembre 2026
+
+**Build success, installazione e primo test timer positivo riferito dall'utente.** APK versionCode57, commit applicativo 7c375bd30732d2d79226eaaf3ef4ac8057136eba, [run 49012860128](https://github.com/tommaso82/helios-ai/actions/runs/49012860128), [APK ZIP](https://github.com/tommaso82/helios-ai/actions/runs/49012860128/artifacts/16633462004). Leggere [implementazione M1, CI, checkpoint fisico e limiti](docs/ALPHA-0.5.2-TIMED.md). Test proposto: timer creato da Ok Google, lettura residuo e pausa via Friday, esito complessivo positivo; log dettagliati non disponibili. Creazione timer da Friday ancora assente. Nuove operazioni sveglie non ancora collaudate. Bridge sperimentale, non affidargli sveglie essenziali. Follow-up spurio rinviato, nessuna correzione audio in questa build. Secondo agente incaricato dell'audit nativo approfondito, risultati ancora da integrare.
+
+**Ordine di lettura corrente:** ALPHA-0.5.2-TIMED, AUDIT-DEVICE-CAPABILITIES-2026-12-12, AUDIT-TIMED-NATIVE-2026-12-12, CHECKPOINT-ALPHA-0.5.1-2026-12-12, ALPHA-0.5.0. I checkpoint e le istruzioni sottostanti sono storici e non descrivono lo stato attuale; i dettagli di ricerca restano validi secondo il grado di evidenza indicato.
 
 ## Checkpoint audit esteso funzioni dispositivo (12 dicembre 2026)
 [Audit capacità native, Cast, luminosità, callback e piano collaudo](docs/AUDIT-DEVICE-CAPABILITIES-2026-12-12.md). Stato reale 0.5.1 verificato nei sorgenti, nuova mappa Binder, impostazioni sveglia, cleanup callback su morte Binder. Timer create ancora non dimostrato. Nessun codice app modificato. Leggere prima di implementare nuove funzioni.
