@@ -65,6 +65,9 @@ public:
     int lastIgnoreWindows() const { return lastIgnoreWindows_; }
 
 private:
+#ifdef FRIDAY_RESET_LAB
+    friend struct ResetLabAccess;
+#endif
     // Tensor arena size for the model interpreter
     static constexpr size_t TENSOR_ARENA_SIZE = 64 * 1024;
 

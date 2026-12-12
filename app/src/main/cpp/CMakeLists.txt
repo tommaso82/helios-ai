@@ -263,6 +263,7 @@ target_compile_options(tflite_micro_interpreter PRIVATE
 # ------------------------------------------------------------------------------
 # MicroWakeWord JNI shared library
 # ------------------------------------------------------------------------------
+if(ANDROID)
 add_library(${CMAKE_PROJECT_NAME} SHARED
     MicroWakeWord_jni.cpp
     MicroWakeWordEngine.cpp
@@ -286,4 +287,21 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
 if(CMAKE_BUILD_TYPE STREQUAL "Debug" AND CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
     target_compile_options(${CMAKE_PROJECT_NAME} PUBLIC -fsanitize=hwaddress -fno-omit-frame-pointer)
     target_link_options(${CMAKE_PROJECT_NAME} PUBLIC -fsanitize=hwaddress)
+endif()
+
+endif() # ANDROID
+
+option(FRIDAY_RESET_LAB "Build standalone reset equivalence experiment" OFF)
+if(FRIDAY_RESET_LAB)
+    add_executable(friday_reset_lab
+        tests/ResetEquivalence.cpp
+        MicroWakeWordEngine.cpp
+        MicroFrontendWrapper.cpp
+    )
+    target_include_directories(friday_reset_lab PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(friday_reset_lab PRIVATE FRIDAY_RESET_LAB=1)
+    target_link_libraries(friday_reset_lab PRIVATE tflite_micro_frontend tflite_micro_interpreter)
+    if(ANDROID)
+        target_link_libraries(friday_reset_lab PRIVATE log)
+    endif()
 endif()

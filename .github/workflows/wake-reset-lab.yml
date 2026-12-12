@@ -1,0 +1,63 @@
+name: Friday reset equivalence lab
+on:
+  push:
+    branches: [lab/wake-reset-equivalence]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  arm-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ARMv7 compiler and emulator
+        run: sudo apt-get update && sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf qemu-user ninja-build
+      - name: Build same pinned engine for ARM Linux
+        run: |
+          cmake -S app/src/main/cpp -B build-reset -G Ninja -DCMAKE_BUILD_TYPE=Release -DFRIDAY_RESET_LAB=ON -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=armv7 -DCMAKE_C_COMPILER=arm-linux-gnueabihf-gcc -DCMAKE_CXX_COMPILER=arm-linux-gnueabihf-g++ '-DCMAKE_C_FLAGS=-march=armv7-a -mfpu=neon -mfloat-abi=hard' '-DCMAKE_CXX_FLAGS=-march=armv7-a -mfpu=neon -mfloat-abi=hard'
+          cmake --build build-reset --target friday_reset_lab --parallel 2
+      - name: Execute equivalence test
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          base64 -d app/src/main/assets/wakeword/hey_friday.b64 > dist/hey_friday.tflite
+          cp app/src/main/assets/wakeword/okay_nabu.tflite dist/
+          readelf -h build-reset/friday_reset_lab | tee dist/elf.txt
+          grep -E 'Machine:.*ARM' dist/elf.txt
+          qemu-arm -cpu cortex-a15 -L /usr/arm-linux-gnueabihf build-reset/friday_reset_lab dist/hey_friday.tflite dist/okay_nabu.tflite | tee dist/reset-results.txt
+          grep -F 'PASS reset equivalence; synthetic PCM only' dist/reset-results.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reset-arm-linux-report
+          path: dist/
+          if-no-files-found: warn
+  android-armv7:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install exact Android toolchain
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.1.12297006" "cmake;3.31.6"
+      - name: Compile standalone Android ARMv7 test
+        run: |
+          set -euo pipefail
+          CMAKE="$ANDROID_HOME/cmake/3.31.6/bin/cmake"
+          "$CMAKE" -S app/src/main/cpp -B build-reset -G Ninja -DCMAKE_MAKE_PROGRAM="$ANDROID_HOME/cmake/3.31.6/bin/ninja" -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.1.12297006/build/cmake/android.toolchain.cmake" -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-27 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DFRIDAY_RESET_LAB=ON
+          "$CMAKE" --build build-reset --target friday_reset_lab --parallel 2
+          mkdir -p dist
+          cp build-reset/friday_reset_lab dist/
+          base64 -d app/src/main/assets/wakeword/hey_friday.b64 > dist/hey_friday.tflite
+          cp app/src/main/assets/wakeword/okay_nabu.tflite dist/
+          readelf -h dist/friday_reset_lab | tee dist/elf.txt
+          grep -E 'Machine:.*ARM' dist/elf.txt
+          (cd dist && sha256sum friday_reset_lab hey_friday.tflite okay_nabu.tflite > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reset-android-armv7
+          path: dist/
+          if-no-files-found: error
