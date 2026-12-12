@@ -6,7 +6,7 @@ import org.json.JSONObject;
 import java.util.concurrent.*;
 
 final class TimedBridgeClient {
-    static JSONObject execute(Context ctx,String name,JSONObject args)throws Exception{
+    static synchronized JSONObject execute(Context ctx,String name,JSONObject args)throws Exception{
         CountDownLatch connected=new CountDownLatch(1),finished=new CountDownLatch(1);
         IBinder[] target=new IBinder[1];String[] result=new String[1];
         ServiceConnection c=new ServiceConnection(){

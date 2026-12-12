@@ -25,7 +25,9 @@ final class DeviceTools {
         if(timed){
             a.put(function("list_events","Leggi sveglie e timer originali. I riferimenti sono opachi",new JSONObject()));
             a.put(function("create_alarm","Crea una sveglia singola futura; data ISO opzionale, altrimenti prossima occorrenza locale",new JSONObject().put("hour",prop("INTEGER","0-23")).put("minute",prop("INTEGER","0-59")).put("date",prop("STRING","YYYY-MM-DD, opzionale")),"hour","minute"));
-            a.put(function("disable_alarm","Disabilita una sveglia selezionata esplicitamente",new JSONObject().put("ref",prop("STRING","Riferimento esatto da list_events")),"ref"));
+            a.put(function("create_recurring_alarm","Crea sveglia ricorrente nativa; giorni 0 domenica, 1 lunedì, fino a 6 sabato",new JSONObject().put("hour",prop("INTEGER","0-23")).put("minute",prop("INTEGER","0-59")).put("days",prop("ARRAY","Giorni distinti 0-6").put("items",prop("INTEGER","Giorno 0-6"))),"hour","minute","days"));
+            a.put(function("edit_alarm","Modifica solo ora e minuto di una sveglia esistente conservando data o ricorrenza e stato",new JSONObject().put("ref",prop("STRING","Riferimento esatto da list_events")).put("hour",prop("INTEGER","0-23")).put("minute",prop("INTEGER","0-59")),"ref","hour","minute"));
+            for(String op:new String[]{"disable_alarm","enable_alarm","delete_alarm"})a.put(function(op,"Agisci sulla singola sveglia indicata esplicitamente dall'utente; cancella solo su richiesta esplicita",new JSONObject().put("ref",prop("STRING","Riferimento esatto da list_events")),"ref"));
             for(String op:new String[]{"pause_timer","resume_timer","delete_timer"})a.put(function(op,"Agisci sul timer esistente indicato dall'utente",new JSONObject().put("ref",prop("STRING","Riferimento esatto da list_events")),"ref"));
         }
         return a;
@@ -52,7 +54,7 @@ final class DeviceTools {
                         SystemClock.sleep(250);int value=b.integer(NativeBinding.CORE,alarm?17:23);
                         return outcome("verified","Valore effettivo letto dopo il comando").put("requested",n).put("actual",value).put("exact",value==n);
                     }
-                case "list_events":case "create_alarm":case "disable_alarm":case "pause_timer":case "resume_timer":case "delete_timer":
+                case "list_events":case "create_alarm":case "create_recurring_alarm":case "edit_alarm":case "enable_alarm":case "disable_alarm":case "delete_alarm":case "pause_timer":case "resume_timer":case "delete_timer":
                     if(!timed)return outcome("rejected","Bridge sperimentale disattivato");
                     return TimedBridgeClient.execute(ctx,name,a);
                 default:return outcome("rejected","Funzione non disponibile");
