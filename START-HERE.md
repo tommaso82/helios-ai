@@ -43,3 +43,7 @@ Dalla 0.3 è stata aggiunta una prova locale con lo stesso modello, sorgente e p
 5. **Avvia** riattiva l'assistente normale. Se la firma debug del runner differisce da quella installata, Android rifiuta l'aggiornamento. Rimuovere Friday cancella le sue preferenze e la chiave inserita.
 
 [Checkpoint fisico della 0.3](docs/SESSION-2026-12-12.md). La validazione sul clock della 0.4 resta da eseguire.
+
+
+## Alpha 0.4.3
+See [ALPHA-0.4.3.md](docs/ALPHA-0.4.3.md). Lab results: branch lab/wake-unified, docs/LAB-WAKE-UNIFIED.md. Previous alpha-0.4.2 remains reference.

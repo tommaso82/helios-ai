@@ -82,6 +82,8 @@ jobs:
           readelf -h "$RUNNER_TEMP/wake-engine.so" | grep -E 'Machine:.*ARM'
           grep -aFq 'nativeLastWindowMean' "$RUNNER_TEMP/wake-engine.so"
           grep -aFq 'nativeLastIgnoreWindows' "$RUNNER_TEMP/wake-engine.so"
+          grep -aFq 'nativeResetChecked' "$RUNNER_TEMP/wake-engine.so"
+          grep -aFq 'nativeLastRaw' "$RUNNER_TEMP/wake-engine.so"
           (cd dist && sha256sum friday-alpha-0.4.3.apk > SHA256SUMS)
       - name: Upload APK
         uses: actions/upload-artifact@v4

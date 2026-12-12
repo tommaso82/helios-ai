@@ -32,6 +32,7 @@ final class GeminiLiveClient implements VoiceSession {
     private final AssistClient.Listener listener;
     private volatile boolean cancelled,finish,stopFollowUp;
     private long sessionDeadline;
+    private String phase="connect";
     private final DeviceTools tools;
     private final boolean timed;
     private final java.util.LinkedHashMap<String,JSONObject> completedTools=new java.util.LinkedHashMap<>();
@@ -69,7 +70,7 @@ final class GeminiLiveClient implements VoiceSession {
         JSONObject next(long deadline) throws Exception{
             while(SystemClock.elapsedRealtime()<deadline){
                 check();JSONObject m=messages.poll(50,TimeUnit.MILLISECONDS);if(m!=null)return m;
-            }throw new IOException("Gemini timeout");
+            }throw new IOException("Gemini timeout · "+phase);
         }
     }
     @Override public void run(){
@@ -84,6 +85,7 @@ final class GeminiLiveClient implements VoiceSession {
             socket=new Socket(uri);
             socket.setSocketFactory(SSLSocketFactory.getDefault());
             if(!socket.connectBlocking(12,TimeUnit.SECONDS))throw new IOException(socket.failure==null?"Connection timeout":socket.failure);
+            phase="setup";
             socket.json(GeminiProtocol.setup(model,timed,voiceName));
             long setupDeadline=SystemClock.elapsedRealtime()+15000;
             while(!socket.next(setupDeadline).has("setupComplete")){}
@@ -91,8 +93,10 @@ final class GeminiLiveClient implements VoiceSession {
             manager.requestAudioFocus(focus,AudioManager.STREAM_MUSIC,AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
             for(int turn=0;turn<20&&!cancelled&&SystemClock.elapsedRealtime()<sessionDeadline;turn++){
                 if(turn>0&&stopFollowUp)break;
+                phase="capture";
                 JSONObject first=capture(socket,turn>0);
                 if(first==null)break;
+                phase="playback";
                 play(socket,first);
                 if(!cancelled)SystemClock.sleep(250);
             }
@@ -101,7 +105,7 @@ final class GeminiLiveClient implements VoiceSession {
             // Do not log URI, API key, server payload or conversation contents.
             if(!cancelled){
                 String detail=e instanceof IOException?e.getMessage():e.getClass().getSimpleName();
-                event("test_error","Gemini: "+detail);state("Gemini: "+detail);
+                event("test_error","phase="+phase+" error="+detail);state("Gemini: "+detail);
             }
         }finally{
             if(socket!=null)socket.close();
@@ -121,6 +125,7 @@ final class GeminiLiveClient implements VoiceSession {
         AudioRecord record=null;
         long start=SystemClock.elapsedRealtime(),lastVoice=start;
         boolean speech=false,started=false;
+        String endReason="finish";
         int consecutive=0;double floor=12;
         AdaptiveDecimator decimator=new AdaptiveDecimator(RATE,800);
         short[] raw=new short[2048],pcm=new short[320];
@@ -133,6 +138,12 @@ final class GeminiLiveClient implements VoiceSession {
             record=new AudioRecord(captureSource,RATE,AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,Math.max(16384,min*4));
             if(record.getState()!=AudioRecord.STATE_INITIALIZED)throw new IOException("Microphone unavailable");
+            // The socket setup and recorder initialization are complete. Play a short
+            // cue before starting capture, so the cue cannot enter our own PCM.
+            if(AlphaPrefs.listenCue(context)){
+                playListenCue();
+                if(cancelled||microphone.isMicrophoneMute())return null;
+            }
             record.startRecording();
             if(record.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IOException("Microphone not recording");
             started=true;start=lastVoice=SystemClock.elapsedRealtime();
@@ -160,7 +171,9 @@ final class GeminiLiveClient implements VoiceSession {
                         silencedSince=-1;
                     }
                 }
-                if(now-start>=30000||(!speech&&now-start>=(followUp?7000:12000))||(speech&&now-lastVoice>=1600))break;
+                if(now-start>=30000){endReason="capture_limit";break;}
+                if(!speech&&now-start>=(followUp?7000:12000)){endReason="no_speech";break;}
+                if(speech&&now-lastVoice>=1600){endReason="local_silence";break;}
                 int count=record.read(raw,0,raw.length,AudioRecord.READ_NON_BLOCKING);
                 if(count<0)throw new IOException("Microphone read failed: "+count);
                 if(count>0)decimator.push(raw,count,now);
@@ -186,12 +199,33 @@ final class GeminiLiveClient implements VoiceSession {
             if(started)event("microphone_released","source="+captureSource+" samples="+samples+" decim="+decimator.factor()+" measured_rate="+Math.round(decimator.measuredRate()));
         }
         if(cancelled)return null;
+        event("capture_end","reason="+(pending!=null?"server_response":endReason)+" speech="+speech+" samples="+samples+" followup="+followUp);
         if(pending!=null){socket.json(GeminiProtocol.endAudio());return pending;}
         if(!speech&&!finish)return null;
         if(used>0)socket.json(GeminiProtocol.audio(Base64.encodeToString(packet,0,used,Base64.NO_WRAP)));
-        socket.json(GeminiProtocol.endAudio());state("Elaborazione…");
+        socket.json(GeminiProtocol.endAudio());phase="response";event("audio_end","samples="+samples);state("Elaborazione…");
         long deadline=SystemClock.elapsedRealtime()+45000;
-        while(true){JSONObject msg=socket.next(deadline);if(msg.has("goAway"))throw new IOException("Server session ending");if(response(msg))return msg;}
+        while(true){JSONObject msg=socket.next(deadline);if(msg.has("goAway"))throw new IOException("Server session ending");if(response(msg)){event("response_started","tool="+msg.has("toolCall"));return msg;}}
+    }
+    private void playListenCue(){
+        AudioTrack tone=null;
+        try{
+            int rate=24000,n=1920;
+            short[] pcm=new short[n];
+            for(int i=0;i<n;i++){
+                double env=Math.min(1.0,Math.min(i,n-1-i)/240.0);
+                pcm[i]=(short)(2400*env*Math.sin(2*Math.PI*880*i/rate));
+            }
+            tone=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                .setAudioFormat(new AudioFormat.Builder().setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                .setBufferSizeInBytes(n*2).setTransferMode(AudioTrack.MODE_STATIC).build();
+            if(tone.getState()!=AudioTrack.STATE_INITIALIZED||tone.write(pcm,0,n)!=n)throw new IOException("cue unavailable");
+            tone.play();
+            long until=SystemClock.elapsedRealtime()+500;
+            while(!cancelled&&(tone.getPlaybackHeadPosition()&0xffffffffL)<n&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(5);
+            event("listen_cue","drained="+((tone.getPlaybackHeadPosition()&0xffffffffL)>=n));
+        }catch(Exception e){event("listen_cue","unavailable");}
+        finally{if(tone!=null){try{tone.stop();}catch(RuntimeException ignored){}tone.release();}}
     }
     private void handleTools(Socket socket,JSONObject call) throws Exception{
         if(call==null)return;

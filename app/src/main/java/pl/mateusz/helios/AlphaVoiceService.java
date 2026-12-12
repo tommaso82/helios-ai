@@ -106,7 +106,7 @@ public final class AlphaVoiceService extends Service {
                 GeminiLiveClient client=new GeminiLiveClient(this,AlphaPrefs.key(this),AlphaPrefs.model(this),new AssistClient.Listener(){
                     public void onState(String value){state(value);}
                     public void onEvent(String name,String detail){
-                        boolean include=java.util.Arrays.asList("gemini_connected","native_tool_start","native_tool","capture_policy","microphone_started","microphone_released","playback_completed").contains(name);
+                        boolean include=java.util.Arrays.asList("gemini_connected","native_tool_start","native_tool","capture_policy","microphone_started","microphone_released","playback_completed","listen_cue","capture_end","audio_end","response_started").contains(name);
                         Log.i("HeliosAlpha","session "+name+(include?" "+detail:""));
                     }
                 },AlphaPrefs.timed(this));
