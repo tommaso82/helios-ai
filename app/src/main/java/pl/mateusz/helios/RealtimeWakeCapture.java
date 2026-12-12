@@ -284,7 +284,9 @@ final class RealtimeWakeCapture {
                 long re=readyEpoch,serial=readySerial;
                 if(re>=0&&(re!=announced||serial!=announcedSerial)&&queue.current(re)&&active()&&rateValid()&&
                     (conversation==null||!conversation.busy())){
-                    announced=re;announcedSerial=serial;ready.run();emit("wake_ready epoch="+re+" serial="+serial);
+                    announced=re;announcedSerial=serial;ready.run();
+                    long rearm=conversation==null?0:conversation.rearmWatermark();
+                    emit("wake_ready epoch="+re+" serial="+serial+(rearm>0?" rearm_ms="+Math.max(0,(System.nanoTime()-rearm)/1_000_000L):""));
                 }
                 long now=SystemClock.elapsedRealtime();
                 if(now>=nextReport){

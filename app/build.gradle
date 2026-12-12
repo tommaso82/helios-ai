@@ -14,8 +14,8 @@ android {
         applicationId 'pl.mateusz.helios.ai'
         minSdk 27
         targetSdk 29
-        versionCode 54
-        versionName '0.4.3-alpha'
+        versionCode 55
+        versionName '0.5.0-alpha'
     }
     testOptions { unitTests.returnDefaultValues = true } // android.content.Intent in the JVM updater tests
     lint { disable 'ExpiredTargetSdkVersion' } // a sideloaded launcher for one Android 10 device, never Google Play; targetSdk stays 29 on purpose

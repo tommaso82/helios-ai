@@ -94,7 +94,7 @@ final class GeminiLiveClient implements VoiceSession {
             URI uri=URI.create("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key="+URLEncoder.encode(key,"UTF-8"));
             socket=new Socket(uri);
             socket.setSocketFactory(SSLSocketFactory.getDefault());
-            if(!socket.connectBlocking(12,TimeUnit.SECONDS))throw new IOException(socket.failure==null?"Connection timeout":socket.failure);
+            if(!socket.connectBlocking(shared==null?12:2,TimeUnit.SECONDS))throw new IOException(socket.failure==null?"Connection timeout":socket.failure);
             phase="setup";
             socket.json(GeminiProtocol.setup(model,timed,voiceName,shared!=null));
             long setupDeadline=SystemClock.elapsedRealtime()+15000;
@@ -293,7 +293,7 @@ final class GeminiLiveClient implements VoiceSession {
         phase=followUp?"follow_up_wait":"wait_speech";
         event("conversation_state",followUp?"FOLLOW_UP_WAIT":"WAIT_SPEECH");
         state(followUp?"Ti ascolto ancora…":"Ti ascolto…");
-        long start=SystemClock.elapsedRealtime();
+        long start=SystemClock.elapsedRealtime(),firstSeq=-1,lastSeq=-1;
         final long noSpeechMs=followUp?6000:12000;
         FrameBus.Frame frame=new FrameBus.Frame();
         SpeechTurnGate gate=new SpeechTurnGate();
@@ -320,6 +320,7 @@ final class GeminiLiveClient implements VoiceSession {
                 if(!gate.started()&&now-start>=noSpeechMs){endReason="no_speech";break;}
                 if(!shared.poll(sharedToken,frame,20))continue;
                 socket.check();
+                if(firstSeq<0)firstSeq=frame.sequence;lastSeq=frame.sequence;
                 SpeechTurnGate.Event decision=gate.step(vad.speech(frame.pcm));
                 if(decision==SpeechTurnGate.Event.WAIT||decision==SpeechTurnGate.Event.START){
                     int slot;
@@ -344,14 +345,16 @@ final class GeminiLiveClient implements VoiceSession {
             socket.check();
             shared.endTurn(sharedToken);
             if(!gate.started()){
-                event("capture_end","reason=no_speech speech=false samples=0 followup="+followUp);
+                event("capture_end","reason=no_speech speech=false samples=0 followup="+followUp+
+                    " observed_first_seq="+firstSeq+" observed_last_seq="+lastSeq);
                 if(followUp)event("follow_up_quiet","window_ms="+noSpeechMs);
                 return null;
             }
             packets.flush();
             socket.json(GeminiProtocol.activityEnd());
             event("local_vad","END reason="+endReason);
-            event("capture_end","reason="+endReason+" speech=true samples="+packets.samples+" followup="+followUp);
+            event("capture_end","reason="+endReason+" speech=true samples="+packets.samples+" followup="+followUp+
+                " observed_first_seq="+firstSeq+" observed_last_seq="+lastSeq);
             phase="response";event("conversation_state","WAIT_RESPONSE");state("Elaborazione…");
             long deadline=SystemClock.elapsedRealtime()+15000;
             while(true){

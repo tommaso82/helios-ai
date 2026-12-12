@@ -2,7 +2,7 @@ name: Build Helios AI
 
 on:
   push:
-    branches: [alpha-0.4.3]
+    branches: [alpha-0.5.0]
   workflow_dispatch:
 
 permissions:
@@ -64,31 +64,47 @@ jobs:
           cache-cleanup: on-success
       - name: Test and build debug APK
         run: bash gradlew --no-daemon --build-cache :app:testDebugUnitTest :app:assembleDebug
+      - name: Smoke test pinned WebRTC VAD on host
+        run: |
+          set -euo pipefail
+          fvad="$(find app -type d -name friday_fvad_source-src -print -quit)"
+          test -n "$fvad"
+          test "$(git -C "$fvad" rev-parse HEAD)" = 99fd86bbb8093a8d0433db3da1d8959c1682adcc
+          cmp "$fvad/LICENSE" app/src/main/assets/licenses/libfvad-LICENSE.txt
+          cmp "$fvad/PATENTS" app/src/main/assets/licenses/libfvad-PATENTS.txt
+          cmp "$fvad/AUTHORS" app/src/main/assets/licenses/libfvad-AUTHORS.txt
+          cc -std=c99 -O2 -I "$fvad/include" -I "$fvad/src" \
+            "$fvad/src/fvad.c" "$fvad/src/signal_processing/"*.c "$fvad/src/vad/"*.c \
+            app/src/test/native/fvad_smoke.c -o "$RUNNER_TEMP/fvad-smoke"
+          "$RUNNER_TEMP/fvad-smoke"
       - name: Verify APK and create checksum
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/friday-alpha-0.4.3.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose dist/friday-alpha-0.4.3.apk
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging dist/friday-alpha-0.4.3.apk | tee dist/apk-info.txt
+          cp app/build/outputs/apk/debug/app-debug.apk dist/friday-alpha-0.5.0.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose dist/friday-alpha-0.5.0.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging dist/friday-alpha-0.5.0.apk | tee dist/apk-info.txt
           grep -F "package: name='pl.mateusz.helios.ai'" dist/apk-info.txt
-          unzip -Z1 dist/friday-alpha-0.4.3.apk | grep -Fx 'lib/armeabi-v7a/libmicrowakeword.so'
-          unzip -Z1 dist/friday-alpha-0.4.3.apk | grep -Fx 'assets/wakeword/hey_friday.b64'
-          unzip -Z1 dist/friday-alpha-0.4.3.apk | grep -Fx 'assets/wakeword/okay_nabu.tflite'
-          unzip -p dist/friday-alpha-0.4.3.apk assets/wakeword/hey_jarvis.b64 | base64 -d > "$RUNNER_TEMP/hey_jarvis.tflite"
+          unzip -Z1 dist/friday-alpha-0.5.0.apk | grep -Fx 'lib/armeabi-v7a/libmicrowakeword.so'
+          unzip -Z1 dist/friday-alpha-0.5.0.apk | grep -Fx 'assets/wakeword/hey_friday.b64'
+          unzip -Z1 dist/friday-alpha-0.5.0.apk | grep -Fx 'assets/wakeword/okay_nabu.tflite'
+          unzip -p dist/friday-alpha-0.5.0.apk assets/wakeword/hey_jarvis.b64 | base64 -d > "$RUNNER_TEMP/hey_jarvis.tflite"
           test "$(git hash-object "$RUNNER_TEMP/hey_jarvis.tflite")" = 0075302434cc72a460ced0b8f6c09c69214e5cf0
-          unzip -Z1 dist/friday-alpha-0.4.3.apk | grep -Fx 'assets/wakeword/LICENSE-hey-jarvis.txt'
-          unzip -p dist/friday-alpha-0.4.3.apk lib/armeabi-v7a/libmicrowakeword.so > "$RUNNER_TEMP/wake-engine.so"
+          unzip -Z1 dist/friday-alpha-0.5.0.apk | grep -Fx 'assets/wakeword/LICENSE-hey-jarvis.txt'
+          unzip -p dist/friday-alpha-0.5.0.apk lib/armeabi-v7a/libmicrowakeword.so > "$RUNNER_TEMP/wake-engine.so"
           readelf -h "$RUNNER_TEMP/wake-engine.so" | grep -E 'Machine:.*ARM'
           grep -aFq 'nativeLastWindowMean' "$RUNNER_TEMP/wake-engine.so"
           grep -aFq 'nativeLastIgnoreWindows' "$RUNNER_TEMP/wake-engine.so"
           grep -aFq 'nativeResetChecked' "$RUNNER_TEMP/wake-engine.so"
           grep -aFq 'nativeLastRaw' "$RUNNER_TEMP/wake-engine.so"
-          (cd dist && sha256sum friday-alpha-0.4.3.apk > SHA256SUMS)
+          grep -aFq 'Java_pl_mateusz_helios_WebRtcVad_nativeProcess' "$RUNNER_TEMP/wake-engine.so"
+          grep -F "versionCode='55'" dist/apk-info.txt
+          unzip -Z1 dist/friday-alpha-0.5.0.apk | grep -Fx 'assets/licenses/libfvad-LICENSE.txt'
+          (cd dist && sha256sum friday-alpha-0.5.0.apk > SHA256SUMS)
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: friday-alpha-0.4.3-arm32
+          name: friday-alpha-0.5.0-arm32
           path: dist/
           if-no-files-found: error
           retention-days: 30

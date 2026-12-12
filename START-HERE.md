@@ -1,3 +1,9 @@
+# Friday Alpha 0.5.0 — checkpoint implementazione
+
+**Stato corrente:** prima implementazione candidata M1/M2 + WebRTC VAD anticipato. Leggere [ALPHA-0.5.0.md](docs/ALPHA-0.5.0.md) per architettura effettiva, limiti, configurazione, build e collaudo. Non confondere con la precedente proposta M0 sotto. Verificare HEAD e risultato della run GitHub Actions; nessuna prova fisica della 0.5 ancora. Il codice stock Google non è stato modificato. Se il build non passa, correggere sul solo ramo alpha-0.5.0; se passa, installare/collaudare Nabu con persistent ON prima di altri DSP. [Provenienza VAD](docs/WEBRTC-VAD-PROVENANCE.md).
+
+---
+
 # Friday Alpha 0.5.0 — START HERE (12 dicembre 2026)
 
 **Stato corrente: M0, ramo progettuale/documentale.** L'utente ha scelto di saltare la release separata 0.4.4 e passare a una infrastruttura audio persistente ispirata a Google. Nessuna 0.5 implementata o compilata. La base applicativa rimane la 0.4.3 c18cc37b784fcf314cfdae50b74729efb568d177; alpha-0.4.3 e main non vanno modificati per questa migrazione.
