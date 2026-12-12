@@ -1,0 +1,293 @@
+package pl.mateusz.helios;
+
+import android.content.Context;
+import android.media.AudioDeviceInfo;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioRecord;
+import android.media.AudioTimestamp;
+import android.os.Debug;
+import android.os.Process;
+import android.os.SystemClock;
+import io.homeassistant.companion.android.microwakeword.MicroWakeWord;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.ShortBuffer;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+
+/**
+ * Wake-only stock-inspired capture: one recorder, dedicated blocking reader,
+ * caller owns inference, separate control worker owns periodic Android IPC/logs.
+ * Direct/read/copy buffers are reused; the queue has a fixed capacity.
+ */
+final class RealtimeWakeCapture {
+    private static final int QUEUE_BLOCKS=5;
+    private static final long MAX_WAIT_NS=100_000_000L,MAX_PCM_AGE_NS=250_000_000L;
+    private final Context context;
+    private final BooleanSupplier stopped;
+    private final Runnable ready;
+    private final Consumer<String> log;
+    private final Consumer<Boolean> policy;
+    private final WakeTrial trial;
+    private final int source,profile,channel,rate,channels,blockFrames,blockSamples,blockBytes;
+    private final float cutoff;
+    private final int window;
+    private final ByteBuffer model;
+    private final boolean detailed;
+    private final WakeBlockQueue queue;
+    private final AudioManager audio;
+    private final RealtimeWakeMetrics metrics=new RealtimeWakeMetrics();
+    private volatile AudioRecord recorder;
+    private volatile boolean closing,muted;
+    private volatile String failure,silenced="unknown",lastRoute="";
+    private volatile long readyEpoch=-1,framesRead,shortReads,zeroReads,lastReadNs;
+    private volatile double rateMeasured;
+    private volatile int readerPriority=Integer.MAX_VALUE;
+    private Thread reader,control;
+    private WakeEffects effects;
+    private WakeMonitor monitor;
+    private long engine;
+
+    RealtimeWakeCapture(Context c,BooleanSupplier stopped,Runnable ready,Consumer<String> log,
+            Consumer<Boolean> policy,WakeTrial trial,int source,int profile,int channel,
+            ByteBuffer model,float cutoff,int window){
+        this.context=c;this.stopped=stopped;this.ready=ready;this.log=log;this.policy=policy;this.trial=trial;
+        this.source=source;this.profile=profile;this.channel=channel;this.model=model;this.cutoff=cutoff;this.window=window;
+        rate=WakeCaptureOptions.rate(profile);channels=WakeCaptureOptions.channels(profile);
+        blockFrames=rate/50;blockSamples=blockFrames*channels;blockBytes=blockSamples*2;
+        queue=new WakeBlockQueue(QUEUE_BLOCKS,blockSamples);
+        audio=(AudioManager)c.getSystemService(Context.AUDIO_SERVICE);
+        detailed=log!=null&&(trial!=null||AlphaPrefs.wakeDiagnostics(c));
+    }
+    private boolean active(){return !closing&&!muted&&!stopped.getAsBoolean()&&failure==null;}
+    private void emit(String line){if(log!=null)log.accept(line);}
+    private void fail(String reason){if(failure==null)failure=reason;queue.close();}
+    private void newEngine(){
+        if(engine!=0){long old=engine;engine=0;MicroWakeWord.nativeDestroy(old);}
+        engine=MicroWakeWord.nativeCreate(model,16000,10,cutoff,window);
+        if(engine==0)throw new IllegalStateException("Wake engine unavailable");
+    }
+    boolean listen(String selected) throws Exception {
+        try {
+            if(!active()||audio.isMicrophoneMute())return false;
+            newEngine();
+            int mask=channels==2?AudioFormat.CHANNEL_IN_STEREO:AudioFormat.CHANNEL_IN_MONO;
+            int min=AudioRecord.getMinBufferSize(rate,mask,AudioFormat.ENCODING_PCM_16BIT);
+            if(min<=0)throw new IllegalStateException("Unsupported wake format");
+            int buffer=Math.max(min*5,blockBytes);
+            if(profile==WakeCaptureOptions.NATIVE)buffer=Math.max(buffer,9600*channels*2);
+            recorder=new AudioRecord(source,rate,mask,AudioFormat.ENCODING_PCM_16BIT,buffer);
+            if(recorder.getState()!=AudioRecord.STATE_INITIALIZED||recorder.getSampleRate()!=rate||
+                recorder.getChannelCount()!=channels||recorder.getAudioFormat()!=AudioFormat.ENCODING_PCM_16BIT)
+                throw new IllegalStateException("Wake recorder format mismatch");
+            boolean preferred=false;
+            for(AudioDeviceInfo d:audio.getDevices(AudioManager.GET_DEVICES_INPUTS)){
+                if(d.getType()==AudioDeviceInfo.TYPE_BUILTIN_MIC){preferred=recorder.setPreferredDevice(d);break;}
+            }
+            effects=new WakeEffects(context,recorder,log);
+            if(!active()||audio.isMicrophoneMute())return false;
+            recorder.startRecording();
+            if(recorder.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException("Wake recorder not recording");
+            final String format="profile="+WakeCaptureOptions.name(profile)+" requested_source="+source+
+                " source="+recorder.getAudioSource()+" session="+recorder.getAudioSessionId()+" rate="+rate+
+                " channels="+channels+" block_bytes="+blockBytes+" buffer_frames="+recorder.getBufferSizeInFrames()+
+                " preferred_builtin="+preferred+" channel="+WakeCaptureOptions.channelName(channel);
+            if(detailed)monitor=new WakeMonitor(SystemClock.elapsedRealtime(),log);
+            if(trial!=null){trial.setVerboseLevels(false);trial.start(SystemClock.elapsedRealtime());}
+            // Wait for the first policy snapshot. Never queue data across a policy epoch.
+            queue.policy(true,false);
+            lastReadNs=System.nanoTime();
+            reader=new Thread(this::readLoop,"friday-capture");
+            control=new Thread(()->controlLoop(format,selected),"friday-audio-control");
+            reader.start();control.start();
+            return consume();
+        } catch(Exception e){
+            emit("realtime_error "+e.getClass().getSimpleName()+" reason="+e.getMessage());
+            throw e;
+        } finally {
+            closing=true;queue.close();
+            // The caller, not the UI thread, stops the blocking reader.
+            if(recorder!=null)try{recorder.stop();}catch(RuntimeException ignored){}
+            if(control!=null)control.interrupt();
+            if(reader!=null)reader.interrupt();
+            join(reader,1500);join(control,1000);
+            if(effects!=null)effects.close();
+            if(recorder!=null)recorder.release();
+            if(reader!=null&&reader.isAlive()){join(reader,500);if(reader.isAlive())emit("capture_reader_stop_timeout");}
+            if(control!=null&&control.isAlive())emit("capture_control_stop_timeout");
+            if(engine!=0){MicroWakeWord.nativeDestroy(engine);engine=0;}
+            emit("capture_stopped profile="+WakeCaptureOptions.name(profile)+" read_frames="+framesRead+
+                " dropped_blocks="+queue.droppedBlocks()+" dropped_samples="+queue.droppedSamples()+
+                " discontinuities="+queue.discontinuities());
+        }
+    }
+    private static void join(Thread thread,long ms){
+        if(thread!=null)try{thread.join(ms);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+    }
+    private void readLoop(){
+        try{
+            try{Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);}catch(RuntimeException ignored){}
+            try{readerPriority=Process.getThreadPriority(Process.myTid());}catch(RuntimeException ignored){}
+            ByteBuffer direct=ByteBuffer.allocateDirect(blockBytes).order(ByteOrder.nativeOrder());
+            ShortBuffer shorts=direct.asShortBuffer();
+            short[] raw=new short[blockSamples];
+            AudioTimestamp stamp=new AudioTimestamp();WakeCaptureClock clock=new WakeCaptureClock(rate);
+            long nextTimestamp=0,position=0,windowStart=0,windowFrames=0;
+            int badWindows=0;
+            while(active()){
+                long epoch=queue.epoch();
+                direct.clear();
+                int bytes=recorder.read(direct,blockBytes,AudioRecord.READ_BLOCKING);
+                long end=System.nanoTime();
+                if(!active())break;
+                if(bytes<0){fail("read_error="+bytes);break;}
+                if(bytes==0){
+                    zeroReads++;
+                    if(end-lastReadNs>2_000_000_000L){fail("read_stalled");break;}
+                    SystemClock.sleep(5);continue;
+                }
+                lastReadNs=end;
+                if(bytes>blockBytes||bytes%(channels*2)!=0){fail("unaligned_read="+bytes);break;}
+                if(bytes!=blockBytes)shortReads++;
+                int samples=bytes/2,n=samples/channels;
+                shorts.position(0);shorts.get(raw,0,samples);
+                long first=position;position+=n;framesRead=position;
+                if(end>=nextTimestamp){
+                    nextTimestamp=end+250_000_000L;
+                    try{
+                        if(recorder.getTimestamp(stamp,AudioTimestamp.TIMEBASE_MONOTONIC)==AudioRecord.SUCCESS)
+                            clock.update(stamp.framePosition,stamp.nanoTime,end);
+                    }catch(RuntimeException ignored){}
+                }
+                boolean anchored=clock.anchored(first,end);
+                long firstNs=anchored?clock.time(first):clock.estimate(end,n);
+                // Ignore first read (may have predated the rate window); allow startup burst.
+                if(windowStart==0){windowStart=end;windowFrames=position;}
+                else{
+                    long elapsed=end-windowStart;
+                    if(elapsed>=2_000_000_000L){
+                        rateMeasured=(position-windowFrames)*1e9/elapsed;
+                        if(rateMeasured>rate*1.5){fail("sample_flood rate="+Math.round(rateMeasured)+" expected="+rate);break;}
+                        if(elapsed>=5_000_000_000L){
+                            badWindows=Math.abs(rateMeasured/rate-1)>.05?badWindows+1:0;
+                            windowStart=end;windowFrames=position;
+                            if(badWindows>=2){fail("rate_mismatch rate="+Math.round(rateMeasured)+" expected="+rate);break;}
+                        }
+                    }
+                }
+                queue.offer(raw,samples,first,firstNs,anchored,end,epoch);
+            }
+        }catch(RuntimeException e){if(active())fail("reader_"+e.getClass().getSimpleName());}
+    }
+    private void controlLoop(String format,String selected){
+        try{
+            emit("capture_started "+format+" routed="+WakeWordListener.routed(recorder));
+            emit("wake_config model="+selected+" threshold="+cutoff+" effective_threshold="+((int)(cutoff*255f)/255f)+
+                " "+effects.snapshot(recorder)+" active="+WakeWordListener.activeRecordings(context));
+            String lastPolicy=null;long announced=-1,nextReport=SystemClock.elapsedRealtime()+1000;
+            while(active()){
+                if(audio.isMicrophoneMute()){muted=true;queue.invalidate();emit("capture_muted");break;}
+                String next=WakeWordListener.clientSilenced(recorder);
+                String route=WakeWordListener.routed(recorder);
+                boolean changed=!next.equals(lastPolicy)||!route.equals(lastRoute);
+                queue.policy("true".equals(next),changed);
+                silenced=next;lastRoute=route;
+                if(changed){
+                    emit("capture_policy source="+recorder.getAudioSource()+" session="+recorder.getAudioSessionId()+
+                        " silenced="+next+" routed="+route);
+                    if(active()&&policy!=null&&!next.equals(lastPolicy)&&!"unknown".equals(next))policy.accept("true".equals(next));
+                    lastPolicy=next;
+                }
+                if(System.nanoTime()-lastReadNs>2_000_000_000L){fail("capture_watchdog");break;}
+                long re=readyEpoch;
+                if(re>=0&&re!=announced&&queue.current(re)&&active()){
+                    announced=re;ready.run();emit("wake_ready epoch="+re);
+                }
+                long now=SystemClock.elapsedRealtime();
+                if(now>=nextReport){
+                    nextReport=now+1000;
+                    if(monitor!=null&&monitor.due(now)){
+                        String details="profile="+WakeCaptureOptions.name(profile)+" source="+source+" session="+recorder.getAudioSessionId()+
+                            " reader_nice="+readerPriority+" raw_frame_rate="+Math.round(rateMeasured)+" read_frames="+framesRead+
+                            " short_reads="+shortReads+" zero_reads="+zeroReads+" queued_blocks="+queue.size()+
+                            " queue_high_water="+queue.highWater()+" dropped_blocks="+queue.droppedBlocks()+
+                            " dropped_samples="+queue.droppedSamples()+" discontinuities="+queue.discontinuities()+" "+metrics.report(channels);
+                        monitor.report(now,false,details);
+                    }
+                }
+                Thread.sleep(200);
+            }
+        }catch(InterruptedException ignored){}catch(RuntimeException e){if(active())fail("control_"+e.getClass().getSimpleName());}
+    }
+    private boolean consume() throws Exception {
+        WakeBlockQueue.Block b=new WakeBlockQueue.Block(blockSamples);
+        StereoWakeFir fir=channels==2?new StereoWakeFir(channel):null;
+        short[] mono=new short[blockFrames/(channels==2?3:1)],frame=new short[160];
+        int offset=0,resets=0;long lastEpoch=-1,expectedFrame=-1,frameTime=0,frameEnqueued=0,resetWindow=System.nanoTime();
+        boolean frameAnchored=false;
+        while(active()){
+            if(trial!=null&&trial.advance(SystemClock.elapsedRealtime()))return false;
+            if(!queue.poll(b,20))continue;
+            long now=System.nanoTime();
+            if(!queue.current(b.epoch))continue;
+            if(now-b.enqueuedNs>MAX_WAIT_NS||(b.anchored&&now-b.firstNs>MAX_PCM_AGE_NS)){queue.discard(b);continue;}
+            if(b.epoch!=lastEpoch||expectedFrame!=b.firstFrame){
+                if(lastEpoch!=-1){
+                    if(now-resetWindow>10_000_000_000L){resets=0;resetWindow=now;}
+                    if(++resets>5){fail("repeated_discontinuity");break;}
+                    newEngine(); // nativeReset does not explicitly reset persistent TFLM variables.
+                    emit("wake_discontinuity reset_engine epoch="+b.epoch);
+                }
+                lastEpoch=b.epoch;offset=0;readyEpoch=-1;if(fir!=null)fir.reset();
+            }
+            expectedFrame=b.firstFrame+b.samples/channels;
+            if(!queue.current(b.epoch))continue;
+            long cpu=detailed?Debug.threadCpuTimeNanos():0;
+            if(detailed)metrics.block(b,channels,now);
+            int firstOffset=fir==null?0:fir.firstOutputOffset();
+            int count;
+            if(fir==null){count=b.samples;System.arraycopy(b.pcm,0,mono,0,count);}
+            else count=fir.process(b.pcm,b.samples,mono);
+            for(int i=0;i<count&&active()&&queue.current(b.epoch);){
+                if(offset==0){
+                    long inputOffset=fir==null?i:firstOffset+3L*i-StereoWakeFir.DELAY;
+                    frameTime=b.firstNs+inputOffset*1_000_000_000L/rate;
+                    frameEnqueued=b.enqueuedNs;frameAnchored=b.anchored;
+                }else frameAnchored&=b.anchored;
+                int n=Math.min(160-offset,count-i);System.arraycopy(mono,i,frame,offset,n);i+=n;offset+=n;
+                if(offset!=160)continue;
+                offset=0;
+                long begin=System.nanoTime();
+                if(begin-frameEnqueued>MAX_WAIT_NS||(frameAnchored&&begin-frameTime>MAX_PCM_AGE_NS)){queue.discard(b);break;}
+                boolean hit=MicroWakeWord.nativeProcessAudio(engine,frame);
+                long finished=System.nanoTime();
+                if(detailed)metrics.inference(finished-begin);
+                if(!active()||!queue.current(b.epoch))break;
+                float score=MicroWakeWord.nativeLastWindowMean(engine);
+                int ignore=MicroWakeWord.nativeLastIgnoreWindows(engine);
+                if(score>=0&&ignore>=0)readyEpoch=b.epoch;
+                // Reject a candidate whose frame became stale while inference was running.
+                if(finished-frameEnqueued>MAX_WAIT_NS||(frameAnchored&&finished-frameTime>MAX_PCM_AGE_NS)){queue.discard(b);break;}
+                if(hit){
+                    if(audio.isMicrophoneMute()){muted=true;queue.invalidate();return false;}
+                    if("true".equals(WakeWordListener.clientSilenced(recorder))||
+                        !WakeWordListener.routed(recorder).equals(lastRoute)){queue.invalidate();break;}
+                    if(!active()||!queue.current(b.epoch))break;
+                    long accepted=System.nanoTime();
+                    if(accepted-frameEnqueued>MAX_WAIT_NS||(frameAnchored&&accepted-frameTime>MAX_PCM_AGE_NS)){queue.discard(b);break;}
+                    emit("wake_hit epoch="+b.epoch+" score="+score+" pcm_age_ms="+Math.max(0,(accepted-frameTime)/1_000_000L)+
+                        " timestamp="+(frameAnchored?"hardware":"estimated")+" wait_ms="+(accepted-frameEnqueued)/1_000_000L);
+                }
+                if(monitor!=null)monitor.frame(frame,score,ignore,silenced);
+                if(trial!=null){
+                    if(trial.advance(SystemClock.elapsedRealtime()))return false;
+                    trial.frame(frame,score,hit,silenced,channels==2?3:1);
+                }else if(hit)return active();
+            }
+            if(detailed)metrics.cpu(Debug.threadCpuTimeNanos()-cpu);
+        }
+        if(failure!=null)throw new IllegalStateException(failure);
+        return false;
+    }
+}
