@@ -1,5 +1,7 @@
 # Audit indipendente del percorso audio Google
 
+[Specifica del percorso audio Google e della pipeline Friday](docs/SPEC-NATIVE-AUDIO-FRIDAY-2026-12-12.md). Analisi dei quattro APK originali, parametri di acquisizione verificati, strategie multicanale, ciclo di vita, API pubbliche e piano di verifica su Lenovo Smart Clock 2.
+
 [Ultimo checkpoint diurno e mandato per il secondo analista](docs/WAKE-NATIVE-GOOGLE-AUDIT-2026-12-12.md) — difetto coda dimostrato, nessuna 0.4.2 implementata.
 
 # Friday Alpha 0.4.1 — Wake Lab
