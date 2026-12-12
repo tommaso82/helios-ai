@@ -27,7 +27,14 @@ public final class ProbeActivity extends Activity {
     private final ArrayList<ServiceConnection> bound=new ArrayList<>();
     private TextView output;
     private Button start, alarmTest, volumeTest;
-    private IBinder coreBinder;
+    private IBinder coreBinder, mediaBinder;
+    private NativeEvents eventsCallback;
+    private final Map<Long,String> pending=new HashMap<>();
+    private List<TimedProtocol.Event> alarms=Collections.emptyList(),timers=Collections.emptyList();
+    private long alarmSnapshot=-1,timerSnapshot=-1,listRequest=-1;
+    private boolean readingEvents;
+    private long eventWindow;
+    private Button listButton,stopButton,alarmManage,timerManage;
     private boolean alarmSubmitted;
     private static final String CORE_DESC="com.google.assistant.libs.IAssistantUiClient";
     private final StringBuilder report=new StringBuilder();
@@ -43,8 +50,18 @@ public final class ProbeActivity extends Activity {
         LinearLayout actions=new LinearLayout(this); l.addView(actions);
         alarmTest=button(actions,"Sveglia prova",v->chooseAlarm());
         volumeTest=button(actions,"Test volumi",v->testVolumes());
-        button(actions,"Pausa",v->mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE));
-        button(actions,"Riprendi",v->mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY));
+        listButton=button(actions,"Leggi eventi",v->readEvents());
+        stopButton=button(actions,"Stop suoneria",v->confirmStop());
+        LinearLayout management=new LinearLayout(this);l.addView(management);
+        alarmManage=button(management,"Gestisci sveglie",v->chooseEvent(true));
+        timerManage=button(management,"Gestisci timer",v->chooseEvent(false));
+        button(management,"Stato media",v->mediaState());
+        LinearLayout playback=new LinearLayout(this);l.addView(playback);
+        button(playback,"Prec.",v->mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
+        button(playback,"Pausa",v->mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE));
+        button(playback,"Riprendi",v->mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY));
+        button(playback,"Succ.",v->mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT));
+        button(playback,"Stop",v->mediaKey(KeyEvent.KEYCODE_MEDIA_STOP));
         alarmTest.setEnabled(false); volumeTest.setEnabled(false);
         ScrollView s=new ScrollView(this); output=new TextView(this); output.setTextSize(13); output.setTextIsSelectable(true); s.addView(output); l.addView(s,new LinearLayout.LayoutParams(-1,0,1)); setContentView(l);
         run();
@@ -54,8 +71,10 @@ public final class ProbeActivity extends Activity {
     }
     private void clearBindings(){for(ServiceConnection c:bound)try{unbindService(c);}catch(Exception ignored){} bound.clear();}
     private void run() {
-        clearBindings(); coreBinder=null; final int g=++generation; report.setLength(0); start.setEnabled(false); alarmTest.setEnabled(false); volumeTest.setEnabled(false);
-        line(g,"Helios Bridge Probe v0.2 | Android "+Build.VERSION.RELEASE+" | UID "+android.os.Process.myUid());
+        clearBindings(); if(eventsCallback!=null){eventsCallback.detach();eventsCallback=null;} coreBinder=null;mediaBinder=null;
+        pending.clear();alarms=Collections.emptyList();timers=Collections.emptyList();alarmSnapshot=timerSnapshot=-1;readingEvents=false;listRequest=-1;eventWindow=0;
+        final int g=++generation; report.setLength(0); start.setEnabled(false); alarmTest.setEnabled(false); volumeTest.setEnabled(false); refreshControls();
+        line(g,"Helios Bridge Probe v0.3 | Android "+Build.VERSION.RELEASE+" | UID "+android.os.Process.myUid());
         try {AudioManager a=(AudioManager)getSystemService(AUDIO_SERVICE);
             line(g,"Android media="+a.getStreamVolume(AudioManager.STREAM_MUSIC)+"/"+a.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
             line(g,"Android alarm="+a.getStreamVolume(AudioManager.STREAM_ALARM)+"/"+a.getStreamMaxVolume(AudioManager.STREAM_ALARM));
@@ -63,7 +82,7 @@ public final class ProbeActivity extends Activity {
             line(g,"Android brightness="+Settings.System.getInt(getContentResolver(),Settings.System.SCREEN_BRIGHTNESS,-1));
         }catch(Exception e){line(g,"Android readings: "+e);}
         probe(g,CORE,CORE+".AssistantCoreService",null,"com.google.assistant.libs.IAssistantUiClient",new int[]{23,17,14,15},new String[]{"volume A","volume B","brightness integer","brightness double"});
-        probe(g,MEDIA,"com.google.assistant.AssistantService",null,null,null,null);
+        probe(g,MEDIA,"com.google.assistant.AssistantService",null,"com.google.assistant.IAssistantService",new int[]{5},new String[]{"hotword enabled (0/1)"});
         probe(g,MEDIA,"com.google.android.apps.cast.manager.CastManagerService",null,null,null,null);
         probe(g,MEDIA,"com.google.android.apps.cast.manager.RemoteControlManagerService",null,null,null,null);
         probe(g,OEM,OEM+".ScoriaAssistantOemService","com.google.assistant.START_OEM_SERVICE","com.google.assistant.IAssistantOemService",new int[]{14,11},new String[]{"max output volume","mic sensitivity"});
@@ -80,6 +99,8 @@ public final class ProbeActivity extends Activity {
         ServiceConnection c=new ServiceConnection(){
             @Override public void onServiceConnected(ComponentName n,IBinder b){if(done[0])return; done[0]=true;
                 if(CORE.equals(pkg)&&g==generation){coreBinder=b; alarmTest.setEnabled(!alarmSubmitted); volumeTest.setEnabled(true);}
+                if("com.google.assistant.AssistantService".equals(cls)&&g==generation)mediaBinder=b;
+                refreshControls();
                 worker.execute(()->{
                     try {
                         String descriptor=b.getInterfaceDescriptor();
@@ -95,9 +116,9 @@ public final class ProbeActivity extends Activity {
                     }catch(Exception e){ui.post(()->line(g,shortName+" descriptor: "+e));}
                 });
             }
-            @Override public void onServiceDisconnected(ComponentName n){if(CORE.equals(pkg)&&g==generation){coreBinder=null; alarmTest.setEnabled(false); volumeTest.setEnabled(false);} line(g,shortName+" disconnected");}
+            @Override public void onServiceDisconnected(ComponentName n){if(CORE.equals(pkg)&&g==generation){coreBinder=null; alarmTest.setEnabled(false); volumeTest.setEnabled(false);} if("com.google.assistant.AssistantService".equals(cls)&&g==generation)mediaBinder=null; refreshControls(); line(g,shortName+" disconnected");}
             @Override public void onNullBinding(ComponentName n){done[0]=true;line(g,shortName+" NULL binding");}
-            @Override public void onBindingDied(ComponentName n){done[0]=true;if(CORE.equals(pkg)&&g==generation){coreBinder=null; alarmTest.setEnabled(false); volumeTest.setEnabled(false);} line(g,shortName+" binding died");}
+            @Override public void onBindingDied(ComponentName n){done[0]=true;if(CORE.equals(pkg)&&g==generation){coreBinder=null; alarmTest.setEnabled(false); volumeTest.setEnabled(false);} if("com.google.assistant.AssistantService".equals(cls)&&g==generation)mediaBinder=null; refreshControls(); line(g,shortName+" binding died");}
         };
         try {boolean ok=bindService(i,c,BIND_AUTO_CREATE);line(g,shortName+" bind="+ok);if(ok){bound.add(c);ui.postDelayed(()->{if(!done[0] && g==generation)line(g,shortName+" connection timeout");},7000);}}
         catch(Exception e){line(g,shortName+" bind exception: "+e);}
@@ -132,15 +153,8 @@ public final class ProbeActivity extends Activity {
     private void sendAlarm(ZonedDateTime when){
         final IBinder b=coreBinder; if(b==null||alarmSubmitted)return;
         alarmSubmitted=true; alarmTest.setEnabled(false);
-        final int g=generation; final long id=System.currentTimeMillis();
-        final byte[] payload=alarmRequest(when,id);
-        line(g,"ALARM request "+id+" date="+when+" bytes="+hex(payload));
-        worker.execute(()->{
-            String result;
-            try{callCore(b,5,p->p.writeByteArray(payload));result="Binder accepted; creation NOT verified. Open Google clock and inspect alarm list. Do not retry blindly.";}
-            catch(Exception e){result="Binder error; outcome not confirmed: "+e;}
-            final String r=result;ui.post(()->line(g,"ALARM "+r));
-        });
+        final long id=nextId();
+        dispatch("ALARM CREATE "+when,id,alarmRequest(when,id));
     }
     private interface ParcelWriter{void write(Parcel p);}
     private static void callCore(IBinder b,int code,ParcelWriter writer)throws RemoteException{
@@ -208,5 +222,112 @@ public final class ProbeActivity extends Activity {
             line(g,"MEDIA key="+code+" dispatched through Android; verify actual playback");
         }catch(Exception e){line(g,"MEDIA error "+e);}
     }
-    @Override protected void onDestroy(){destroyed=true;clearBindings();worker.shutdownNow();super.onDestroy();}
+
+    private long lastId;
+    private long nextId(){return lastId=Math.max(System.currentTimeMillis(),lastId+1);}
+    private void refreshControls(){
+        boolean ready=coreBinder!=null&&mediaBinder!=null;
+        if(listButton!=null)listButton.setEnabled(ready&&!readingEvents);
+        if(stopButton!=null)stopButton.setEnabled(coreBinder!=null);
+        if(alarmManage!=null)alarmManage.setEnabled(ready&&!alarms.isEmpty()&&fresh(alarmSnapshot));
+        if(timerManage!=null)timerManage.setEnabled(ready&&!timers.isEmpty()&&fresh(timerSnapshot));
+    }
+    private static boolean fresh(long t){return t>=0&&SystemClock.elapsedRealtime()-t<=60000;}
+    private void readEvents(){
+        if(coreBinder==null||mediaBinder==null||readingEvents)return;
+        alarms=Collections.emptyList();timers=Collections.emptyList();alarmSnapshot=timerSnapshot=-1;
+        readingEvents=true;listRequest=nextId();refreshControls();dispatch("LIST",listRequest,TimedProtocol.list(listRequest));
+    }
+    private void confirmStop(){
+        if(coreBinder==null)return;
+        new AlertDialog.Builder(this).setTitle("Ferma suoneria")
+          .setMessage("Invia Stop al motore originale. Usalo solo se sta suonando la sveglia o il timer di prova.")
+          .setNegativeButton("Annulla",null).setPositiveButton("Stop",(d,w)->{long id=nextId();dispatch("STOP RINGING",id,TimedProtocol.stop(id));}).show();
+    }
+    private void dispatch(String operation,long id,byte[] payload){
+        final IBinder core=coreBinder,media=mediaBinder;final int g=generation;
+        if(core==null){line(g,"Not connected: "+operation);return;}
+        pending.put(id,operation);eventWindow=SystemClock.elapsedRealtime()+15000;
+        line(g,operation+" request="+id);
+        worker.execute(()->{
+            // Register only MediaShell's multi-client callback, not the original UI's exclusive callback.
+            if(media!=null)try{
+                NativeEvents cb=NativeEvents.attach(media,bytes->ui.post(()->handleEvent(g,bytes)));
+                cb.captureFor(15000);
+                ui.post(()->{if(g==generation&&!destroyed){eventsCallback=cb;eventWindow=SystemClock.elapsedRealtime()+15000;line(g,"MediaShell callback ready");}else cb.detach();});
+            }catch(Exception e){ui.post(()->line(g,"Callback registration failed: "+e));}
+            try{callCore(core,5,p->p.writeByteArray(payload));ui.post(()->line(g,operation+" Binder accepted; awaiting native result"));}
+            catch(Exception e){ui.post(()->line(g,operation+" Binder error; outcome unknown: "+e));}
+        });
+        ui.postDelayed(()->{if(g!=generation||destroyed)return;
+            String unfinished=pending.remove(id);if(unfinished!=null)line(g,unfinished+" NO correlated result after 15s; verify manually, no auto retry");
+            if(id==listRequest&&readingEvents){readingEvents=false;line(g,"LIST window ended. Alarms="+(alarmSnapshot>=0?alarms.size():"unknown")+" Timers="+(timerSnapshot>=0?timers.size():"unknown"));refreshControls();}
+        },15000);
+    }
+    private void handleEvent(int g,byte[] raw){
+        if(destroyed||g!=generation||SystemClock.elapsedRealtime()>eventWindow)return;
+        try{
+            List<TimedProtocol.Field> top=TimedProtocol.parse(raw);
+            byte[] result=TimedProtocol.first(top,4);
+            if(result!=null){
+                List<TimedProtocol.Field> fields=TimedProtocol.parse(result);
+                long id=TimedProtocol.requestId(fields);
+                String op=pending.remove(id);
+                if(op!=null){
+                    long status=TimedProtocol.integer(fields,2,0);
+                    line(g,op+" NATIVE RESULT id="+id+" status="+status+(status==0?" (success status)":" (nonzero status)"));
+                    if(id==listRequest&&readingEvents&&status==0){
+                        byte[] result7=TimedProtocol.first(fields,7);
+                        if(result7!=null){byte[] lists=TimedProtocol.first(TimedProtocol.parse(result7),1);
+                            if(lists!=null){List<TimedProtocol.Field> pair=TimedProtocol.parse(lists);
+                                byte[] a=TimedProtocol.first(pair,1),t=TimedProtocol.first(pair,2);
+                                if(a!=null)storeEvents(g,a,true);if(t!=null)storeEvents(g,t,false);
+                            }
+                        }
+                    }
+                }
+            }
+            // Only keep timed event list messages, during an explicit list request.
+            byte[] timed=TimedProtocol.first(top,20);
+            if(timed!=null&&readingEvents){List<TimedProtocol.Field> f=TimedProtocol.parse(timed);
+                byte[] a=TimedProtocol.first(f,1),t=TimedProtocol.first(f,2);
+                if(a!=null)storeEvents(g,a,true);if(t!=null)storeEvents(g,t,false);
+            }
+            if(readingEvents&&alarmSnapshot>=0&&timerSnapshot>=0){readingEvents=false;line(g,"LIST complete");refreshControls();}
+        }catch(RuntimeException e){line(g,"Timed callback parse error: "+e.getClass().getSimpleName());}
+    }
+    private void storeEvents(int g,byte[] list,boolean alarm){
+        List<TimedProtocol.Event> values=TimedProtocol.events(list,alarm);
+        if(alarm){alarms=values;alarmSnapshot=SystemClock.elapsedRealtime();}
+        else{timers=values;timerSnapshot=SystemClock.elapsedRealtime();}
+        line(g,(alarm?"ALARMS":"TIMERS")+" list count="+values.size());
+        for(TimedProtocol.Event e:values)line(g,e.label);
+        refreshControls();
+    }
+    private void chooseEvent(boolean alarm){
+        if(!fresh(alarm?alarmSnapshot:timerSnapshot)){line(generation,"Refresh list first");refreshControls();return;}
+        final List<TimedProtocol.Event> values=new ArrayList<>(alarm?alarms:timers);
+        if(values.isEmpty()){line(generation,"No event received. Use Leggi eventi.");return;}
+        String[] labels=new String[values.size()];for(int i=0;i<values.size();i++)labels[i]=values.get(i).label;
+        new AlertDialog.Builder(this).setTitle(alarm?"Seleziona sveglia di prova":"Seleziona timer di prova").setItems(labels,(d,i)->chooseOperation(values.get(i))).setNegativeButton("Annulla",null).show();
+    }
+    private void chooseOperation(TimedProtocol.Event e){
+        final String[] ops=e.alarm?new String[]{"Snooze (se sta suonando)","Abilita","Disabilita","Elimina"}:new String[]{"Pausa","Riprendi","Elimina"};
+        new AlertDialog.Builder(this).setTitle(e.label).setItems(ops,(d,i)->{
+            new AlertDialog.Builder(this).setTitle(ops[i]).setMessage("Solo evento selezionato: "+e.label+"\nUsa esclusivamente gli eventi di prova.")
+              .setNegativeButton("Annulla",null).setPositiveButton("Esegui",(q,w)->{
+                if(!fresh(e.alarm?alarmSnapshot:timerSnapshot)||coreBinder==null){line(generation,"Snapshot expired: refresh");refreshControls();return;}
+                long id=nextId();byte[] payload;
+                if(e.alarm){payload=i==0?TimedProtocol.snooze(id,e):i==3?TimedProtocol.delete(id,e):TimedProtocol.toggle(id,e,i==1);}
+                else{payload=i==2?TimedProtocol.delete(id,e):TimedProtocol.toggle(id,e,i==0);}
+                alarmSnapshot=timerSnapshot=-1;alarms=Collections.emptyList();timers=Collections.emptyList();refreshControls();
+                dispatch((e.alarm?"ALARM ":"TIMER ")+ops[i],id,payload);
+              }).show();
+        }).setNegativeButton("Annulla",null).show();
+    }
+    private void mediaState(){
+        AudioManager a=(AudioManager)getSystemService(AUDIO_SERVICE);
+        line(generation,"MEDIA Android isMusicActive="+a.isMusicActive()+" volume="+a.getStreamVolume(AudioManager.STREAM_MUSIC));
+    }
+    @Override protected void onDestroy(){destroyed=true;if(eventsCallback!=null)eventsCallback.detach();clearBindings();worker.shutdownNow();super.onDestroy();}
 }
