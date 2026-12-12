@@ -12,7 +12,7 @@ final class WakeBlockQueue {
     }
     private final Block[] slots;
     private int head,size,highWater;
-    private long epoch,droppedBlocks,droppedSamples,discontinuities;
+    private long epoch,droppedBlocks,droppedSamples,discontinuities,overflows,staleBlocks;
     private boolean closed,blocked;
     WakeBlockQueue(int capacity,int samples){
         if(capacity<=0||samples<=0)throw new IllegalArgumentException();
@@ -23,6 +23,8 @@ final class WakeBlockQueue {
     synchronized long droppedBlocks(){return droppedBlocks;}
     synchronized long droppedSamples(){return droppedSamples;}
     synchronized long discontinuities(){return discontinuities;}
+    synchronized long overflows(){return overflows;}
+    synchronized long staleBlocks(){return staleBlocks;}
     synchronized int highWater(){return highWater;}
     synchronized int size(){return size;}
     private void countDrop(int samples){droppedBlocks++;droppedSamples+=samples;}
@@ -39,7 +41,7 @@ final class WakeBlockQueue {
     synchronized boolean offer(short[] data,int n,long firstFrame,long firstNs,boolean anchored,long enqueue,long expectedEpoch){
         if(n<=0||n>data.length||n>slots[0].pcm.length)throw new IllegalArgumentException("Invalid block size");
         if(closed||blocked||expectedEpoch!=epoch){countDrop(n);return false;}
-        if(size==slots.length)gap();
+        if(size==slots.length){overflows++;gap();}
         Block b=slots[(head+size)%slots.length];
         System.arraycopy(data,0,b.pcm,0,n);
         b.samples=n;b.firstFrame=firstFrame;b.firstNs=firstNs;b.anchored=anchored;b.enqueuedNs=enqueue;b.epoch=epoch;
@@ -53,6 +55,6 @@ final class WakeBlockQueue {
         out.enqueuedNs=b.enqueuedNs;out.epoch=b.epoch;
         head=(head+1)%slots.length;size--;return true;
     }
-    synchronized void discard(Block b){countDrop(b.samples);if(!closed&&b.epoch==epoch)gap();}
+    synchronized void discard(Block b){staleBlocks++;countDrop(b.samples);if(!closed&&b.epoch==epoch)gap();}
     synchronized void close(){if(!closed){closed=true;clear();epoch++;notifyAll();}}
 }

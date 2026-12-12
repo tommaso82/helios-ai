@@ -13,7 +13,8 @@ final class WakeTrial {
     private int blockFrames, blockPeak, loudestRms, slotPeak, detectedSlots;
     private double blockEnergy;
     private float blockScore = -1, maxScore = -1;
-    private boolean completed;
+    private boolean completed,verboseLevels=true;
+    void setVerboseLevels(boolean enabled){verboseLevels=enabled;}
 
     WakeTrial(Consumer<String> log) { this.log = log; }
 
@@ -61,7 +62,7 @@ final class WakeTrial {
             blockPeak = Math.max(blockPeak, Math.abs((int) sample));
         }
         if (++blockFrames == 10) {
-            log.accept("level " + PHASES[phase] + " rms100=" + blockRms() + " peak=" + blockPeak
+            if(verboseLevels)log.accept("level " + PHASES[phase] + " rms100=" + blockRms() + " peak=" + blockPeak
                 + " max_mean=" + (blockScore < 0 ? "n/d" : format(blockScore))
                 + " decim=" + factor + " silenced=" + silenced);
             finishBlock();

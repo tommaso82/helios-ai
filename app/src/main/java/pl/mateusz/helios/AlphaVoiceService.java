@@ -67,7 +67,7 @@ public final class AlphaVoiceService extends Service {
             WakeWordListener listener = new WakeWordListener();
             wake = listener;
             if (stopped) return;
-            state("Prova locale · " + AlphaPrefs.wakeLabel(this) + " · src " + source);
+            state("Prova locale · " + AlphaPrefs.wakeLabel(this) + " · "+WakeCaptureOptions.name(AlphaPrefs.wakeProfile(this))+" · src " + source);
             listener.listen(this, () -> {}, line -> Log.i("HeliosAlpha", "trial " + line),
                 model, null, source, trial);
             result = trial.result();
@@ -75,7 +75,7 @@ public final class AlphaVoiceService extends Service {
             result = "Errore prova: " + error.getClass().getSimpleName();
         } finally {
             wake = null;
-            String summary = AlphaPrefs.wakeLabel(this) + " · src " + source + " · " + result;
+            String summary = AlphaPrefs.wakeLabel(this) + " · "+WakeCaptureOptions.name(AlphaPrefs.wakeProfile(this))+" · src " + source + " · " + result;
             AlphaPrefs.get(this).edit().putString("trial_result", summary).apply();
             Log.i("HeliosAlpha", "trial result " + summary);
             if (!stopped) stopSelf();
@@ -91,9 +91,10 @@ public final class AlphaVoiceService extends Service {
                 if(!go){
                     WakeWordListener w=new WakeWordListener();wake=w;
                     if(stopped||manual.get())w.stop();
-                    String selected=AlphaPrefs.wake(this);int source=AlphaPrefs.wakeSource(this);
+                    String selected=AlphaPrefs.wake(this);int source=AlphaPrefs.wakeSource(this);int profile=AlphaPrefs.wakeProfile(this);
+                    state("Avvio wake · "+WakeCaptureOptions.name(profile)+" · src "+source);
                     go=w.listen(this,()->state("Pronto · "+AlphaPrefs.wakeLabel(this)+" · src "+source),d->Log.i("HeliosAlpha","wake "+d),selected,
-                            silenced->state(silenced?"Microfono silenziato da Android · src "+source:"Pronto · "+AlphaPrefs.wakeLabel(this)+" · src "+source),source);
+                            silenced->state(silenced?"Microfono silenziato da Android · src "+source:profile==WakeCaptureOptions.LEGACY?"Pronto · "+AlphaPrefs.wakeLabel(this)+" · src "+source:"Microfono disponibile · riarmo wake · src "+source),source);
                     wake=null;
                     boolean requested=manual.getAndSet(false);
                     if(requested){activation="manual";go=true;}

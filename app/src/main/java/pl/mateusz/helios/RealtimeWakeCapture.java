@@ -1,6 +1,10 @@
 package pl.mateusz.helios;
 
 import android.content.Context;
+import android.content.BroadcastReceiver;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.Build;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
@@ -41,7 +45,8 @@ final class RealtimeWakeCapture {
     private volatile AudioRecord recorder;
     private volatile boolean closing,muted;
     private volatile String failure,silenced="unknown",lastRoute="";
-    private volatile long readyEpoch=-1,framesRead,shortReads,zeroReads,lastReadNs;
+    private volatile long readyEpoch=-1,framesRead,shortReads,zeroReads,lastReadNs,driftNs,timestampUpdates;
+    private BroadcastReceiver muteReceiver;
     private volatile double rateMeasured;
     private volatile int readerPriority=Integer.MAX_VALUE;
     private Thread reader,control;
@@ -86,6 +91,18 @@ final class RealtimeWakeCapture {
                 if(d.getType()==AudioDeviceInfo.TYPE_BUILTIN_MIC){preferred=recorder.setPreferredDevice(d);break;}
             }
             effects=new WakeEffects(context,recorder,log);
+            if(Build.VERSION.SDK_INT>=28){
+                BroadcastReceiver receiver=new BroadcastReceiver(){
+                    @Override public void onReceive(Context c,Intent intent){
+                        if(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED.equals(intent.getAction())){
+                            // Any mute transition invalidates pending PCM, including a fast mute/unmute.
+                            muted=true;queue.close();
+                        }
+                    }
+                };
+                context.registerReceiver(receiver,new IntentFilter(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));
+                muteReceiver=receiver;
+            }
             if(!active()||audio.isMicrophoneMute())return false;
             recorder.startRecording();
             if(recorder.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException("Wake recorder not recording");
@@ -107,6 +124,7 @@ final class RealtimeWakeCapture {
             throw e;
         } finally {
             closing=true;queue.close();
+            if(muteReceiver!=null)try{context.unregisterReceiver(muteReceiver);}catch(RuntimeException ignored){}
             // The caller, not the UI thread, stops the blocking reader.
             if(recorder!=null)try{recorder.stop();}catch(RuntimeException ignored){}
             if(control!=null)control.interrupt();
@@ -117,9 +135,10 @@ final class RealtimeWakeCapture {
             if(reader!=null&&reader.isAlive()){join(reader,500);if(reader.isAlive())emit("capture_reader_stop_timeout");}
             if(control!=null&&control.isAlive())emit("capture_control_stop_timeout");
             if(engine!=0){MicroWakeWord.nativeDestroy(engine);engine=0;}
-            emit("capture_stopped profile="+WakeCaptureOptions.name(profile)+" read_frames="+framesRead+
+            emit("capture_stopped profile="+WakeCaptureOptions.name(profile)+" muted="+muted+" read_frames="+framesRead+
                 " dropped_blocks="+queue.droppedBlocks()+" dropped_samples="+queue.droppedSamples()+
-                " discontinuities="+queue.discontinuities());
+                " discontinuities="+queue.discontinuities()+" overflows="+queue.overflows()+" stale_blocks="+queue.staleBlocks());
+            if(reader!=null&&reader.isAlive())throw new IllegalStateException("Capture reader did not stop");
         }
     }
     private static void join(Thread thread,long ms){
@@ -156,8 +175,11 @@ final class RealtimeWakeCapture {
                 if(end>=nextTimestamp){
                     nextTimestamp=end+250_000_000L;
                     try{
-                        if(recorder.getTimestamp(stamp,AudioTimestamp.TIMEBASE_MONOTONIC)==AudioRecord.SUCCESS)
-                            clock.update(stamp.framePosition,stamp.nanoTime,end);
+                        if(recorder.getTimestamp(stamp,AudioTimestamp.TIMEBASE_MONOTONIC)==AudioRecord.SUCCESS&&
+                            clock.update(stamp.framePosition,stamp.nanoTime,end)){
+                            driftNs=clock.driftNs();timestampUpdates++;
+                            if(Math.abs(driftNs)>100_000_000L){queue.invalidate();}
+                        }
                     }catch(RuntimeException ignored){}
                 }
                 boolean anchored=clock.anchored(first,end);
@@ -185,12 +207,16 @@ final class RealtimeWakeCapture {
             emit("capture_started "+format+" routed="+WakeWordListener.routed(recorder));
             emit("wake_config model="+selected+" threshold="+cutoff+" effective_threshold="+((int)(cutoff*255f)/255f)+
                 " "+effects.snapshot(recorder)+" active="+WakeWordListener.activeRecordings(context));
-            String lastPolicy=null;long announced=-1,nextReport=SystemClock.elapsedRealtime()+1000;
+            String lastPolicy=null;long announced=-1,observedEpoch=-1,nextReport=SystemClock.elapsedRealtime()+1000;
             while(active()){
                 if(audio.isMicrophoneMute()){muted=true;queue.invalidate();emit("capture_muted");break;}
                 String next=WakeWordListener.clientSilenced(recorder);
                 String route=WakeWordListener.routed(recorder);
-                boolean changed=!next.equals(lastPolicy)||!route.equals(lastRoute);
+                boolean routeChanged=!route.equals(lastRoute);
+                if(routeChanged&&!lastRoute.isEmpty()&&!"none".equals(lastRoute)&&!"?".equals(lastRoute)){
+                    fail("route_changed old="+lastRoute+" new="+route);break;
+                }
+                boolean changed=!next.equals(lastPolicy)||routeChanged;
                 queue.policy("true".equals(next),changed);
                 silenced=next;lastRoute=route;
                 if(changed){
@@ -200,6 +226,11 @@ final class RealtimeWakeCapture {
                     lastPolicy=next;
                 }
                 if(System.nanoTime()-lastReadNs>2_000_000_000L){fail("capture_watchdog");break;}
+                long currentEpoch=queue.epoch();
+                if(observedEpoch!=currentEpoch){
+                    observedEpoch=currentEpoch;
+                    if(active()&&policy!=null&&"false".equals(next))policy.accept(false);
+                }
                 long re=readyEpoch;
                 if(re>=0&&re!=announced&&queue.current(re)&&active()){
                     announced=re;ready.run();emit("wake_ready epoch="+re);
@@ -209,10 +240,12 @@ final class RealtimeWakeCapture {
                     nextReport=now+1000;
                     if(monitor!=null&&monitor.due(now)){
                         String details="profile="+WakeCaptureOptions.name(profile)+" source="+source+" session="+recorder.getAudioSessionId()+
-                            " reader_nice="+readerPriority+" raw_frame_rate="+Math.round(rateMeasured)+" read_frames="+framesRead+
+                            " reader_nice="+(readerPriority==Integer.MAX_VALUE?"n/d":Integer.toString(readerPriority))+" raw_frame_rate="+Math.round(rateMeasured)+" read_frames="+framesRead+
+                            " timestamp_updates="+timestampUpdates+" timestamp_drift_us="+driftNs/1000L+
                             " short_reads="+shortReads+" zero_reads="+zeroReads+" queued_blocks="+queue.size()+
                             " queue_high_water="+queue.highWater()+" dropped_blocks="+queue.droppedBlocks()+
-                            " dropped_samples="+queue.droppedSamples()+" discontinuities="+queue.discontinuities()+" "+metrics.report(channels);
+                            " dropped_samples="+queue.droppedSamples()+" discontinuities="+queue.discontinuities()+
+                            " overflows="+queue.overflows()+" stale_blocks="+queue.staleBlocks()+" "+metrics.report(channels);
                         monitor.report(now,false,details);
                     }
                 }
@@ -224,14 +257,17 @@ final class RealtimeWakeCapture {
         WakeBlockQueue.Block b=new WakeBlockQueue.Block(blockSamples);
         StereoWakeFir fir=channels==2?new StereoWakeFir(channel):null;
         short[] mono=new short[blockFrames/(channels==2?3:1)],frame=new short[160];
-        int offset=0,resets=0;long lastEpoch=-1,expectedFrame=-1,frameTime=0,frameEnqueued=0,resetWindow=System.nanoTime();
+        int offset=0,resets=0,stale=0;long lastEpoch=-1,expectedFrame=-1,frameTime=0,frameEnqueued=0,resetWindow=System.nanoTime();
         boolean frameAnchored=false;
         while(active()){
             if(trial!=null&&trial.advance(SystemClock.elapsedRealtime()))return false;
             if(!queue.poll(b,20))continue;
             long now=System.nanoTime();
             if(!queue.current(b.epoch))continue;
-            if(now-b.enqueuedNs>MAX_WAIT_NS||(b.anchored&&now-b.firstNs>MAX_PCM_AGE_NS)){queue.discard(b);continue;}
+            if(now-b.enqueuedNs>MAX_WAIT_NS||(b.anchored&&now-b.firstNs>MAX_PCM_AGE_NS)){
+                queue.discard(b);if(++stale>=50){fail("persistent_stale_pcm");break;}continue;
+            }
+            stale=0;
             if(b.epoch!=lastEpoch||expectedFrame!=b.firstFrame){
                 if(lastEpoch!=-1){
                     if(now-resetWindow>10_000_000_000L){resets=0;resetWindow=now;}

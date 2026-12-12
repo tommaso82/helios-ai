@@ -50,13 +50,17 @@ final class WakeWordListener {
         return listen(context,ready,diagnostics,selected,null);
     }
     boolean listen(Context context,Runnable ready,java.util.function.Consumer<String> diagnostics,String selected,java.util.function.Consumer<Boolean> policy) throws Exception {
-        return listen(context,ready,diagnostics,selected,policy,AudioSourceOptions.DEFAULT);
+        return listenInternal(context,ready,diagnostics,selected,policy,AudioSourceOptions.DEFAULT,null,WakeCaptureOptions.LEGACY);
     }
     boolean listen(Context context,Runnable ready,java.util.function.Consumer<String> diagnostics,String selected,java.util.function.Consumer<Boolean> policy,int source) throws Exception {
         return listen(context, ready, diagnostics, selected, policy, source, null);
     }
     boolean listen(Context context, Runnable ready, java.util.function.Consumer<String> diagnostics,
             String selected, java.util.function.Consumer<Boolean> policy, int source, WakeTrial trial) throws Exception {
+        return listenInternal(context,ready,diagnostics,selected,policy,source,trial,AlphaPrefs.wakeProfile(context));
+    }
+    private boolean listenInternal(Context context,Runnable ready,java.util.function.Consumer<String> diagnostics,
+            String selected,java.util.function.Consumer<Boolean> policy,int source,WakeTrial trial,int profile) throws Exception {
         int captureSource=AudioSourceOptions.sanitize(source);
         boolean friday="friday".equals(selected);
         AudioRecord recorder=null;
@@ -76,6 +80,12 @@ final class WakeWordListener {
                 byte[] data=out.toByteArray();if(friday)data=android.util.Base64.decode(data,android.util.Base64.DEFAULT);
                 model=ByteBuffer.allocateDirect(data.length);model.put(data);model.rewind();
             }
+            if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
+                throw new SecurityException("Microphone permission required");
+            if(profile!=WakeCaptureOptions.LEGACY)
+                return new RealtimeWakeCapture(context,()->stopped,ready,diagnostics,policy,trial,captureSource,profile,
+                    AlphaPrefs.wakeChannel(context),model,cutoff,friday?10:5).listen(selected);
+            if(diagnostics!=null)diagnostics.accept("capture_profile legacy; diagnostic reference only");
             engine=MicroWakeWord.nativeCreate(model,16000,10,cutoff,friday?10:5);
             if(engine==0)throw new IllegalStateException("Wake-word engine unavailable");
             if(stopped)return false;
@@ -119,6 +129,8 @@ final class WakeWordListener {
                 int n=recorder.read(raw,0,raw.length,AudioRecord.READ_NON_BLOCKING);
                 if(n<0)throw new IllegalStateException("Microphone read failed: "+n);
                 if(n>0)decimator.push(raw,n,SystemClock.elapsedRealtime());
+                // Legacy is for comparison only; never let its historical unbounded queue grow indefinitely.
+                if(decimator.available()>32000)throw new IllegalStateException("Legacy backlog exceeded 2 s");
                 if(decimator.factor()!=lastFactor){ // the HAL changed its mind mid-session: visible in the log, no restart needed
                     if(diagnostics!=null)diagnostics.accept("factor_changed "+lastFactor+"->"+decimator.factor()+" measured_rate="+Math.round(decimator.measuredRate()));
                     lastFactor=decimator.factor();
@@ -129,6 +141,7 @@ final class WakeWordListener {
                     for(short sample:frame){energy+=(double)sample*sample;if(Math.abs(sample)>peak)peak=Math.abs(sample);}
                     frames++;
                     boolean detected = MicroWakeWord.nativeProcessAudio(engine, frame);
+                    if(detected&&(decimator.available()>3200||audio.isMicrophoneMute()||"true".equals(clientSilenced(recorder))))detected=false;
                     if(monitor!=null){
                         monitor.frame(frame,MicroWakeWord.nativeLastWindowMean(engine),MicroWakeWord.nativeLastIgnoreWindows(engine),lastSilenced);
                         if(detected)monitor.report(SystemClock.elapsedRealtime(),true,"source="+captureSource+" session="+recorder.getAudioSessionId()+" decim="+decimator.factor()+" rate="+Math.round(decimator.measuredRate())+" queued="+decimator.available());
