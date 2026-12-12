@@ -32,6 +32,19 @@ public class NativeAlarmScheduleTest {
         assertArrayEquals(new byte[]{(byte)0xa5,1,1,2,3,4},TimedProtocol.single(updated,20,5).raw);
         assertTrue(next.same(AlarmSchedule.decode(updated)));
     }
+    @Test public void editPreservesNestedUnknownAndCalendarBytes(){
+        List<TimedProtocol.Field> f=TimedProtocol.parse(once.wire());
+        byte[] time=TimedProtocol.join(TimedProtocol.bytes(f,2),TimedProtocol.num(10,77));
+        byte[] date=TimedProtocol.join(TimedProtocol.bytes(f,3),TimedProtocol.num(10,88));
+        byte[] raw=TimedProtocol.join(TimedProtocol.msg(1,id),TimedProtocol.msg(2,time),TimedProtocol.msg(3,date),TimedProtocol.num(5,1));
+        TimedProtocol.Event e=TimedProtocol.events(TimedProtocol.msg(1,raw),true).get(0);
+        AlarmSchedule next=AlarmSchedule.single(9,10,once.date);
+        List<TimedProtocol.Field> edited=TimedProtocol.parse(TimedProtocol.bytes(op(TimedProtocol.edit(4,e,next),8),2));
+        assertArrayEquals(date,TimedProtocol.bytes(edited,3));
+        assertEquals(77,TimedProtocol.scalar(TimedProtocol.parse(TimedProtocol.bytes(edited,2)),10,-1));
+        assertTrue(next.same(AlarmSchedule.decode(edited)));
+        assertThrows(IllegalArgumentException.class,()->TimedProtocol.edit(5,e,AlarmSchedule.single(9,10,once.date.plusDays(1))));
+    }
     @Test public void toggleAndDeleteUseNativeIdAndFullEvent(){
         TimedProtocol.Event e=event(once,4);
         assertEquals(1,TimedProtocol.scalar(op(TimedProtocol.toggle(1,e,true),6),2,-1));

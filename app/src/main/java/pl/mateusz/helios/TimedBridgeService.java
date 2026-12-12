@@ -80,7 +80,10 @@ public final class TimedBridgeService extends Service {
                     byte[] result=TimedProtocol.bytes(TimedProtocol.parse(bytes),4);
                     if(result==null)continue;
                     List<TimedProtocol.Field> f=TimedProtocol.parse(result);
-                    if(TimedProtocol.requestId(f)==id)return f;
+                    if(TimedProtocol.requestId(f)==id){
+                        if(cb.overflow||cb.malformed)throw new IllegalStateException("callback unhealthy");
+                        return f;
+                    }
                 }catch(IllegalArgumentException e){throw new IllegalStateException("malformed callback",e);}
             }
             throw new TimeoutException("No correlated reply");

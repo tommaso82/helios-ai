@@ -22,10 +22,18 @@ final class TimedProtocol {
     }
     static byte[] edit(long id,Event e,AlarmSchedule schedule){
         if(!e.alarm||e.schedule==null||e.schedule.recurring()!=schedule.recurring())throw new IllegalArgumentException("alarm schedule");
-        // Preserve the full original object, including unknown wire fields and ringtone.
+        // Only alter the clock time. Keep date/recurrence bytes, ringtone,
+        // event metadata and unknown fields (including nested time fields).
+        if(!Objects.equals(e.schedule.date,schedule.date)||!e.schedule.days.equals(schedule.days))throw new IllegalArgumentException("calendar change");
+        List<Field> original=parse(e.raw);
+        ByteArrayOutputStream time=new ByteArrayOutputStream();
+        for(Field f:parse(bytes(original,2)))if(f.n<1||f.n>4)time.write(f.raw,0,f.raw.length);
+        byte[] replacement=bytes(parse(schedule.wire()),2);time.write(replacement,0,replacement.length);
         ByteArrayOutputStream out=new ByteArrayOutputStream();
-        for(Field f:parse(e.raw))if(f.n!=2&&f.n!=3&&f.n!=4)out.write(f.raw,0,f.raw.length);
-        byte[] replacement=schedule.wire();out.write(replacement,0,replacement.length);
+        for(Field f:original){
+            byte[] raw=f.n==2?msg(2,time.toByteArray()):f.raw;
+            out.write(raw,0,raw.length);
+        }
         return request(id,8,join(msg(1,e.idBytes),msg(2,out.toByteArray())));
     }
     static byte[] list(long id){return request(id,1,new byte[0]);}
