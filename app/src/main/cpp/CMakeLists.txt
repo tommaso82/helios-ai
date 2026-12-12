@@ -263,8 +263,33 @@ target_compile_options(tflite_micro_interpreter PRIVATE
 # ------------------------------------------------------------------------------
 # MicroWakeWord JNI shared library
 # ------------------------------------------------------------------------------
+# Portable, pinned standalone WebRTC VAD (no APM).
+FetchContent_Declare(friday_fvad_source
+    GIT_REPOSITORY https://github.com/dpirch/libfvad.git
+    GIT_TAG 99fd86bbb8093a8d0433db3da1d8959c1682adcc
+    GIT_SHALLOW FALSE
+)
+FetchContent_MakeAvailable(friday_fvad_source)
+add_library(friday_fvad STATIC
+    ${friday_fvad_source_SOURCE_DIR}/src/signal_processing/energy.c
+    ${friday_fvad_source_SOURCE_DIR}/src/signal_processing/division_operations.c
+    ${friday_fvad_source_SOURCE_DIR}/src/signal_processing/get_scaling_square.c
+    ${friday_fvad_source_SOURCE_DIR}/src/signal_processing/resample_48khz.c
+    ${friday_fvad_source_SOURCE_DIR}/src/signal_processing/resample_by_2_internal.c
+    ${friday_fvad_source_SOURCE_DIR}/src/signal_processing/resample_fractional.c
+    ${friday_fvad_source_SOURCE_DIR}/src/signal_processing/spl_inl.c
+    ${friday_fvad_source_SOURCE_DIR}/src/vad/vad_core.c
+    ${friday_fvad_source_SOURCE_DIR}/src/vad/vad_filterbank.c
+    ${friday_fvad_source_SOURCE_DIR}/src/vad/vad_gmm.c
+    ${friday_fvad_source_SOURCE_DIR}/src/vad/vad_sp.c
+    ${friday_fvad_source_SOURCE_DIR}/src/fvad.c
+)
+target_include_directories(friday_fvad PUBLIC ${friday_fvad_source_SOURCE_DIR}/include)
+set_target_properties(friday_fvad PROPERTIES POSITION_INDEPENDENT_CODE ON C_STANDARD 99 C_STANDARD_REQUIRED ON)
+
 add_library(${CMAKE_PROJECT_NAME} SHARED
     MicroWakeWord_jni.cpp
+    WebRtcVad_jni.cpp
     MicroWakeWordEngine.cpp
     MicroFrontendWrapper.cpp
 )
@@ -274,6 +299,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 )
 
 target_link_libraries(${CMAKE_PROJECT_NAME}
+    friday_fvad
     tflite_micro_frontend
     tflite_micro_interpreter
     android
