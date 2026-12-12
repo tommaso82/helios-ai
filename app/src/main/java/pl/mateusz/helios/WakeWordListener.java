@@ -26,10 +26,18 @@ final class WakeWordListener {
             StringBuilder out=new StringBuilder("[");
             for(android.media.AudioRecordingConfiguration c:am.getActiveRecordingConfigurations()){
                 android.media.AudioFormat cf=c.getClientFormat(),df=c.getFormat();
-                out.append("{src=").append(c.getClientAudioSource()).append(" client=").append(cf==null?"?":cf.getSampleRate()+"/"+cf.getChannelCount()).append(" device=").append(df==null?"?":df.getSampleRate()+"/"+df.getChannelCount()).append(" session=").append(c.getClientAudioSessionId()).append("}");
+                out.append("{src=").append(c.getClientAudioSource()).append(" client=").append(cf==null?"?":cf.getSampleRate()+"/"+cf.getChannelCount()).append(" device=").append(df==null?"?":df.getSampleRate()+"/"+df.getChannelCount()).append(" session=").append(c.getClientAudioSessionId());
+                if(android.os.Build.VERSION.SDK_INT>=29)out.append(" silenced=").append(c.isClientSilenced());
+                out.append("}");
             }
             return out.append("]").toString();
         }catch(Exception e){return "?";}
+    }
+    /** Android 10 exposes policy muting independently of PCM amplitude. Never infer it from RMS alone. */
+    static String clientSilenced(AudioRecord recorder){
+        if(android.os.Build.VERSION.SDK_INT<29)return "unknown";
+        try{android.media.AudioRecordingConfiguration c=recorder.getActiveRecordingConfiguration();return c==null?"unknown":Boolean.toString(c.isClientSilenced());}
+        catch(Exception e){return "unknown";}
     }
     static String routed(AudioRecord recorder){
         try{android.media.AudioDeviceInfo d=recorder.getRoutedDevice();return d==null?"none":d.getType()+":"+d.getProductName()+":"+java.util.Arrays.toString(d.getSampleRates());}catch(Exception e){return "?";}
@@ -39,6 +47,9 @@ final class WakeWordListener {
         return listen(context,ready,diagnostics,"nabu");
     }
     boolean listen(Context context,Runnable ready,java.util.function.Consumer<String> diagnostics,String selected) throws Exception {
+        return listen(context,ready,diagnostics,selected,null);
+    }
+    boolean listen(Context context,Runnable ready,java.util.function.Consumer<String> diagnostics,String selected,java.util.function.Consumer<Boolean> policy) throws Exception {
         boolean friday="friday".equals(selected);
         AudioRecord recorder=null;
         long engine=0;
@@ -75,10 +86,18 @@ final class WakeWordListener {
             short[] raw=new short[1280];short[] frame=new short[160];int offset=0;
             double energy=0;long frames=0,peak=0,lastReport=SystemClock.elapsedRealtime();int lastFactor=1;
             android.media.AudioManager audio=(android.media.AudioManager)context.getSystemService(Context.AUDIO_SERVICE);
-            long nextMuteCheck=0;
+            long nextMuteCheck=0;String lastSilenced="unknown";
             while(!stopped){
                 long checkAt=SystemClock.elapsedRealtime();
-                if(checkAt>=nextMuteCheck){nextMuteCheck=checkAt+500;if(audio.isMicrophoneMute())return false;}
+                if(checkAt>=nextMuteCheck){
+                    nextMuteCheck=checkAt+500;if(audio.isMicrophoneMute())return false;
+                    String silenced=clientSilenced(recorder);
+                    if(!silenced.equals(lastSilenced)){
+                        if(diagnostics!=null)diagnostics.accept("capture_policy silenced="+silenced+" session="+recorder.getAudioSessionId());
+                        if(policy!=null&&!"unknown".equals(silenced))policy.accept("true".equals(silenced));
+                        lastSilenced=silenced;
+                    }
+                }
                 int n=recorder.read(raw,0,raw.length,AudioRecord.READ_NON_BLOCKING);
                 if(n<0)throw new IllegalStateException("Microphone read failed: "+n);
                 if(n>0)decimator.push(raw,n,SystemClock.elapsedRealtime());
@@ -95,7 +114,7 @@ final class WakeWordListener {
                     offset=0;
                     long now=SystemClock.elapsedRealtime();
                     if(diagnostics!=null&&now-lastReport>=15_000){
-                        diagnostics.accept("rms="+Math.round(Math.sqrt(energy/Math.max(1,frames*160L)))+" peak="+peak+" frames="+frames+" source="+recorder.getAudioSource()+" rate="+recorder.getSampleRate()+" channels="+recorder.getChannelCount()+" session="+recorder.getAudioSessionId()+" elapsed_ms="+(now-lastReport)+" device="+routed(recorder)+" active="+activeRecordings(context)+" decim="+decimator.factor()+" measured_rate="+Math.round(decimator.measuredRate())+" calibrated="+decimator.calibrated());
+                        diagnostics.accept("rms="+Math.round(Math.sqrt(energy/Math.max(1,frames*160L)))+" peak="+peak+" frames="+frames+" source="+recorder.getAudioSource()+" rate="+recorder.getSampleRate()+" channels="+recorder.getChannelCount()+" session="+recorder.getAudioSessionId()+" elapsed_ms="+(now-lastReport)+" device="+routed(recorder)+" silenced="+clientSilenced(recorder)+" active="+activeRecordings(context)+" decim="+decimator.factor()+" measured_rate="+Math.round(decimator.measuredRate())+" calibrated="+decimator.calibrated());
                         energy=0;frames=0;peak=0;lastReport=now;
                     }
                 }

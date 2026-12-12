@@ -3,6 +3,7 @@
 Aggiornato 12 dicembre 2026. Friday Alpha 0.1 compilata, APK pubblicato; il proprietario conferma installazione. Primo test fisico Alpha: conversazione, lettura/modifica volume e creazione sveglia riuscite secondo operatore. Hey Friday non si attiva; selettore HOME ricorrente; disabilitazione sveglia non conclusiva. Log ancora da acquisire. Vedi ultimo checkpoint in ALPHA-0.1 e PROJECT-HANDOVER.
 
 ## Ordine di lettura senza la chat originale
+0. [Alpha 0.2 — modifiche e test attuali](docs/ALPHA-0.2.md)
 1. [Passaggio di consegne](docs/PROJECT-HANDOVER.md): obiettivo, decisioni, cronologia, branch, audio, sorgenti, rischi, roadmap.
 2. [Accesso e inventario Lenovo](docs/HARDWARE-ACCESS.md): dispositivo, accesso ADB, recovery, APK originali.
 3. [Ricerca Native Bridge](docs/NATIVE-BRIDGE-RESEARCH.md): servizi, transazioni, wire format, test fisici, crash. Le sezioni MVP di questa ricerca sono storiche.

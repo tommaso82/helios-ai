@@ -3,6 +3,19 @@ import org.junit.Test;
 import org.json.*;
 import static org.junit.Assert.*;
 public class AlphaToolsTest {
+    @Test public void fixedVoiceAndAllowlist()throws Exception{
+        for(String voice:GeminiProtocol.VOICES){
+            JSONObject gen=GeminiProtocol.setup(GeminiProtocol.DEFAULT_MODEL,false,voice).getJSONObject("setup").getJSONObject("generationConfig");
+            assertEquals(voice,gen.getJSONObject("speechConfig").getJSONObject("voiceConfig").getJSONObject("prebuiltVoiceConfig").getString("voiceName"));
+        }
+        assertEquals("Kore",GeminiProtocol.setup(GeminiProtocol.DEFAULT_MODEL).getJSONObject("setup").getJSONObject("generationConfig").getJSONObject("speechConfig").getJSONObject("voiceConfig").getJSONObject("prebuiltVoiceConfig").getString("voiceName"));
+        try{GeminiProtocol.setup(GeminiProtocol.DEFAULT_MODEL,false,"invalid");fail("invalid voice accepted");}catch(IllegalArgumentException expected){}
+    }
+    @Test public void nativeHotwordBooleanContract(){
+        assertFalse(HotwordControl.decode(0));assertTrue(HotwordControl.decode(1));
+        try{HotwordControl.decode(2);fail("invalid state accepted");}catch(IllegalStateException expected){}
+        assertEquals(5,HotwordControl.GET);assertEquals(6,HotwordControl.SET);
+    }
     @Test public void toolsAreOptIn()throws Exception{
         assertEquals(2,DeviceTools.declarations(false).length());
         assertEquals(8,DeviceTools.declarations(true).length());

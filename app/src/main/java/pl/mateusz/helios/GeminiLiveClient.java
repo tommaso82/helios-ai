@@ -27,7 +27,7 @@ final class GeminiLiveClient implements VoiceSession {
     private static final int RATE=16000, OUTPUT_RATE=24000;
     private static final long SESSION_MS=8*60_000L;
     private final Context context;
-    private final String key,model;
+    private final String key,model,voiceName;
     private final AssistClient.Listener listener;
     private volatile boolean cancelled,finish,stopFollowUp;
     private long sessionDeadline;
@@ -39,7 +39,7 @@ final class GeminiLiveClient implements VoiceSession {
         this(context,key,model,listener,false);
     }
     GeminiLiveClient(Context context,String key,String model,AssistClient.Listener listener,boolean timed){
-        this.context=context.getApplicationContext();this.key=key;this.model=model;this.listener=listener;this.timed=timed;this.tools=new DeviceTools(this.context,timed);
+        this.context=context.getApplicationContext();this.key=key;this.model=model;this.listener=listener;this.timed=timed;this.tools=new DeviceTools(this.context,timed);this.voiceName=AlphaPrefs.voice(this.context);
     }
     public void cancel(){cancelled=true;finish=true;}
     public void finishSpeech(){finish=true;}
@@ -83,10 +83,10 @@ final class GeminiLiveClient implements VoiceSession {
             socket=new Socket(uri);
             socket.setSocketFactory(SSLSocketFactory.getDefault());
             if(!socket.connectBlocking(12,TimeUnit.SECONDS))throw new IOException(socket.failure==null?"Connection timeout":socket.failure);
-            socket.json(GeminiProtocol.setup(model,timed));
+            socket.json(GeminiProtocol.setup(model,timed,voiceName));
             long setupDeadline=SystemClock.elapsedRealtime()+15000;
             while(!socket.next(setupDeadline).has("setupComplete")){}
-            event("gemini_connected",model);
+            event("gemini_connected","model="+model+" voice="+voiceName);
             manager.requestAudioFocus(focus,AudioManager.STREAM_MUSIC,AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
             for(int turn=0;turn<20&&!cancelled&&SystemClock.elapsedRealtime()<sessionDeadline;turn++){
                 if(turn>0&&stopFollowUp)break;
@@ -126,7 +126,7 @@ final class GeminiLiveClient implements VoiceSession {
         byte[] packet=new byte[3200];int used=0;long samples=0;
         JSONObject pending=null;
         AudioManager microphone=(AudioManager)context.getSystemService(Context.AUDIO_SERVICE);
-        long muteCheck=0;
+        long muteCheck=0,silencedSince=-1;
         try{
             if(microphone.isMicrophoneMute())return null;
             record=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,RATE,AudioFormat.CHANNEL_IN_MONO,
@@ -147,7 +147,18 @@ final class GeminiLiveClient implements VoiceSession {
                 }
                 if(pending!=null)break;
                 long now=SystemClock.elapsedRealtime();
-                if(now>=muteCheck){muteCheck=now+300;if(microphone.isMicrophoneMute()){cancel();break;}}
+                if(now>=muteCheck){
+                    muteCheck=now+300;
+                    if(microphone.isMicrophoneMute()){cancel();break;}
+                    String silenced=WakeWordListener.clientSilenced(record);
+                    if("true".equals(silenced)){
+                        if(silencedSince<0){silencedSince=now;event("capture_policy","silenced=true session="+record.getAudioSessionId());}
+                        else if(now-silencedSince>=1200)throw new IOException("Microfono silenziato da Android");
+                    }else if("false".equals(silenced)){
+                        if(silencedSince>=0)event("capture_policy","silenced=false session="+record.getAudioSessionId());
+                        silencedSince=-1;
+                    }
+                }
                 if(now-start>=30000||(!speech&&now-start>=(followUp?7000:12000))||(speech&&now-lastVoice>=1600))break;
                 int count=record.read(raw,0,raw.length,AudioRecord.READ_NON_BLOCKING);
                 if(count<0)throw new IOException("Microphone read failed: "+count);
@@ -193,9 +204,14 @@ final class GeminiLiveClient implements VoiceSession {
             if(cached==null){
                 if(completedTools.size()>=64)throw new IOException("Tool limit");
                 state("Esecuzione comando…");
+                long toolStart=SystemClock.elapsedRealtime();
+                String safeName=java.util.Arrays.asList("get_device_status","set_volume","list_events","create_alarm","disable_alarm","pause_timer","resume_timer","delete_timer").contains(name)?name:"unknown";
+                event("native_tool_start",safeName);
                 JSONObject result=tools.execute(name,f.optJSONObject("args"));
                 cached=new JSONObject().put("id",id).put("name",name).put("response",result);completedTools.put(id,cached);
-                event("native_tool",name);
+                String resultStatus=result.optString("status","unknown");
+                if(!java.util.Arrays.asList("verified","rejected","unknown").contains(resultStatus))resultStatus="unknown";
+                event("native_tool",safeName+" status="+resultStatus+" elapsed_ms="+(SystemClock.elapsedRealtime()-toolStart));
             }
             responses.put(cached);
         }

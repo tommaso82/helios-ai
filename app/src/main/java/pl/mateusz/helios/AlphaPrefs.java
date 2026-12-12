@@ -7,6 +7,7 @@ final class AlphaPrefs {
     static String key(Context c){return get(c).getString("key","");}
     static String model(Context c){return get(c).getString("model",GeminiProtocol.DEFAULT_MODEL);}
     static String wake(Context c){return get(c).getString("wake","friday");}
+    static String voice(Context c){String v=get(c).getString("voice",GeminiProtocol.DEFAULT_VOICE);return GeminiProtocol.validVoice(v)?v:GeminiProtocol.DEFAULT_VOICE;}
     static boolean timed(Context c){return get(c).getBoolean("timed",false);}
     static String wakeLabel(Context c){return "nabu".equals(wake(c))?"Okay Nabu":"Hey Friday";}
 }

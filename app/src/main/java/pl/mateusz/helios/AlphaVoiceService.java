@@ -12,6 +12,7 @@ public final class AlphaVoiceService extends Service {
     private static final String CHANNEL="friday_alpha";
     static volatile boolean running;
     static volatile String status="Fermo";
+    private static final Object WORKER_LOCK=new Object();
     private final AtomicBoolean manual=new AtomicBoolean();
     private volatile boolean stopped;
     private volatile WakeWordListener wake;
@@ -37,9 +38,12 @@ public final class AlphaVoiceService extends Service {
         String action=intent==null?"":intent.getAction();
         if("stop".equals(action)){stopSelf();return START_NOT_STICKY;}
         if(AlphaPrefs.key(this).isEmpty()){stopSelf();return START_NOT_STICKY;}
-        if("talk".equals(action)){manual.set(true);WakeWordListener w=wake;if(w!=null)w.stop();}
+        if("talk".equals(action)){
+            if(voice!=null)return START_NOT_STICKY;
+            manual.set(true);WakeWordListener w=wake;if(w!=null)w.stop();
+        }
         else if(loop!=null){WakeWordListener w=wake;if(w!=null)w.stop();}
-        if(loop==null){loop=new Thread(this::work,"friday-voice");loop.start();}
+        if(loop==null){loop=new Thread(()->{synchronized(WORKER_LOCK){if(!stopped)work();}},"friday-voice");loop.start();}
         return START_NOT_STICKY;
     }
     private void work(){
@@ -48,21 +52,27 @@ public final class AlphaVoiceService extends Service {
             try{
                 if(audio.isMicrophoneMute()){manual.set(false);state("Microfono disattivato");SystemClock.sleep(1200);continue;}
                 boolean go=manual.getAndSet(false);
+                String activation=go?"manual":"wake";
                 if(!go){
                     WakeWordListener w=new WakeWordListener();wake=w;
                     if(stopped||manual.get())w.stop();
                     String selected=AlphaPrefs.wake(this);
-                    go=w.listen(this,()->state("Pronto · "+AlphaPrefs.wakeLabel(this)),d->Log.i("HeliosAlpha","wake "+d),selected);
+                    go=w.listen(this,()->state("Pronto · "+AlphaPrefs.wakeLabel(this)),d->Log.i("HeliosAlpha","wake "+d),selected,
+                            silenced->state(silenced?"Microfono silenziato da Android · verifica Ok Google":"Pronto · "+AlphaPrefs.wakeLabel(this)));
                     wake=null;
-                    go=go||manual.getAndSet(false);
+                    boolean requested=manual.getAndSet(false);
+                    if(requested){activation="manual";go=true;}
                 }
                 if(stopped)break;
                 if(!go){SystemClock.sleep(200);continue;}
                 if(audio.isMicrophoneMute())continue;
-                state("Attivato");
+                state("Attivato · "+activation);
                 GeminiLiveClient client=new GeminiLiveClient(this,AlphaPrefs.key(this),AlphaPrefs.model(this),new AssistClient.Listener(){
                     public void onState(String value){state(value);}
-                    public void onEvent(String name,String detail){Log.i("HeliosAlpha","session "+name);}
+                    public void onEvent(String name,String detail){
+                        boolean include=java.util.Arrays.asList("gemini_connected","native_tool_start","native_tool","capture_policy","microphone_started","microphone_released","playback_completed").contains(name);
+                        Log.i("HeliosAlpha","session "+name+(include?" "+detail:""));
+                    }
                 },AlphaPrefs.timed(this));
                 voice=client;if(stopped)client.cancel();client.run();voice=null;
                 SystemClock.sleep(400);
