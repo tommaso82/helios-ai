@@ -30,3 +30,7 @@ M1/M2 e VAD M3 anticipato: implementazione candidata, non validata fisicamente. 
 ## Correzione build 1
 
 Run 49002611171, job 150722651919: NDK Clang ARMv7 ha interrotto la compilazione di libfvad in spl_inl.h:42; common.h:20 definisce RTC_COMPILE_ASSERT tramite static_assert di <assert.h>. Il target era erroneamente C99. Corretto a C11 solo friday_fvad e smoke test host; pin libfvad invariato, nessuna modifica algoritmica, nessuna disabilitazione assert. Nuova CI da verificare. La prima run non ha prodotto APK.
+
+## Correzione build 2
+
+Run 49003282769 / job 150724837325: `testDebugUnitTest` + `assembleDebug` completati con BUILD SUCCESSFUL, incluso ARMv7. Il successivo smoke host è terminato exit 1 in circa 10 ms senza output di compilatore o assert: indizio di fallimento dei controlli preliminari, ma il vecchio script non identifica il comando preciso. Sostituita ricerca fragile nella directory Gradle/CMake interna con checkout CI esplicito del pin, verifiche Git/licenze con trace, smoke prima di Gradle; CMake usa esattamente lo stesso checkout e ricontrolla il pin. Build locali senza variabile continuano FetchContent al pin. Nessuna modifica al VAD, al test o alla pipeline audio. Verifiche APK e pubblicazione erano state saltate nella run precedente. Nuova CI da verificare.

@@ -62,21 +62,36 @@ jobs:
         with:
           cache-read-only: false
           cache-cleanup: on-success
-      - name: Test and build debug APK
-        run: bash gradlew --no-daemon --build-cache :app:testDebugUnitTest :app:assembleDebug
+      - name: Checkout and verify pinned WebRTC VAD
+        run: |
+          set -euxo pipefail
+          pin=99fd86bbb8093a8d0433db3da1d8959c1682adcc
+          fvad="$(mktemp -d "$RUNNER_TEMP/friday-fvad.XXXXXX")"
+          git -C "$fvad" init
+          git -C "$fvad" remote add origin https://github.com/dpirch/libfvad.git
+          git -C "$fvad" fetch --depth=1 origin "$pin"
+          git -C "$fvad" checkout --detach FETCH_HEAD
+          actual="$(git -C "$fvad" rev-parse HEAD)"
+          echo "libfvad checkout: $actual ($fvad)"
+          test "$actual" = "$pin"
+          test "$(git -C "$fvad" rev-parse --show-toplevel)" = "$fvad"
+          test -f "$fvad/src/fvad.c"
+          for name in LICENSE PATENTS AUTHORS; do
+            echo "Verifying libfvad $name"
+            cmp "$fvad/$name" "app/src/main/assets/licenses/libfvad-$name.txt"
+          done
+          echo "FRIDAY_FVAD_SOURCE_DIR=$fvad" >> "$GITHUB_ENV"
       - name: Smoke test pinned WebRTC VAD on host
         run: |
-          set -euo pipefail
-          fvad="$(find app -type d -name friday_fvad_source-src -print -quit)"
-          test -n "$fvad"
-          test "$(git -C "$fvad" rev-parse HEAD)" = 99fd86bbb8093a8d0433db3da1d8959c1682adcc
-          cmp "$fvad/LICENSE" app/src/main/assets/licenses/libfvad-LICENSE.txt
-          cmp "$fvad/PATENTS" app/src/main/assets/licenses/libfvad-PATENTS.txt
-          cmp "$fvad/AUTHORS" app/src/main/assets/licenses/libfvad-AUTHORS.txt
+          set -euxo pipefail
+          fvad="${FRIDAY_FVAD_SOURCE_DIR:?Pinned VAD checkout missing}"
           cc -std=c11 -O2 -I "$fvad/include" -I "$fvad/src" \
             "$fvad/src/fvad.c" "$fvad/src/signal_processing/"*.c "$fvad/src/vad/"*.c \
             app/src/test/native/fvad_smoke.c -o "$RUNNER_TEMP/fvad-smoke"
           "$RUNNER_TEMP/fvad-smoke"
+          echo "libfvad smoke test passed"
+      - name: Test and build debug APK
+        run: bash gradlew --no-daemon --build-cache :app:testDebugUnitTest :app:assembleDebug
       - name: Verify APK and create checksum
         run: |
           set -euo pipefail

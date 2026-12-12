@@ -264,12 +264,27 @@ target_compile_options(tflite_micro_interpreter PRIVATE
 # MicroWakeWord JNI shared library
 # ------------------------------------------------------------------------------
 # Portable, pinned standalone WebRTC VAD (no APM).
+set(FRIDAY_FVAD_PIN 99fd86bbb8093a8d0433db3da1d8959c1682adcc)
+# CI supplies the exact checkout used for the host smoke test. Never depend on
+# Gradle's hidden/temporary .cxx directory layout or cached FetchContent paths.
+if(DEFINED ENV{FRIDAY_FVAD_SOURCE_DIR} AND NOT "$ENV{FRIDAY_FVAD_SOURCE_DIR}" STREQUAL "")
+    find_package(Git REQUIRED)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "$ENV{FRIDAY_FVAD_SOURCE_DIR}" rev-parse HEAD
+        RESULT_VARIABLE FRIDAY_FVAD_GIT_RC
+        OUTPUT_VARIABLE FRIDAY_FVAD_ACTUAL
+        OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(NOT FRIDAY_FVAD_GIT_RC EQUAL 0 OR NOT FRIDAY_FVAD_ACTUAL STREQUAL FRIDAY_FVAD_PIN)
+        message(FATAL_ERROR "Unexpected libfvad revision: ${FRIDAY_FVAD_ACTUAL}; expected ${FRIDAY_FVAD_PIN}")
+    endif()
+    set(FETCHCONTENT_SOURCE_DIR_FRIDAY_FVAD_SOURCE "$ENV{FRIDAY_FVAD_SOURCE_DIR}")
+endif()
 FetchContent_Declare(friday_fvad_source
     GIT_REPOSITORY https://github.com/dpirch/libfvad.git
-    GIT_TAG 99fd86bbb8093a8d0433db3da1d8959c1682adcc
+    GIT_TAG ${FRIDAY_FVAD_PIN}
     GIT_SHALLOW FALSE
 )
 FetchContent_MakeAvailable(friday_fvad_source)
+message(STATUS "Friday libfvad source: ${friday_fvad_source_SOURCE_DIR}")
 add_library(friday_fvad STATIC
     ${friday_fvad_source_SOURCE_DIR}/src/signal_processing/energy.c
     ${friday_fvad_source_SOURCE_DIR}/src/signal_processing/division_operations.c
