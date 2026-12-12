@@ -17,10 +17,24 @@ public class AlphaToolsTest {
         assertEquals(5,HotwordControl.GET);assertEquals(6,HotwordControl.SET);
     }
     @Test public void toolsAreOptIn()throws Exception{
-        assertEquals(2,DeviceTools.declarations(false).length());
-        assertEquals(8,DeviceTools.declarations(true).length());
-        JSONObject setup=GeminiProtocol.setup(GeminiProtocol.DEFAULT_MODEL,true).getJSONObject("setup");
-        assertEquals(8,setup.getJSONArray("tools").getJSONObject(0).getJSONArray("functionDeclarations").length());
+        java.util.Set<String> basic=new java.util.HashSet<>(java.util.Arrays.asList("get_device_status","set_volume"));
+        java.util.Set<String> extended=new java.util.HashSet<>(basic);
+        extended.addAll(java.util.Arrays.asList("list_events","create_alarm","create_recurring_alarm","edit_alarm","disable_alarm","enable_alarm","delete_alarm","pause_timer","resume_timer","delete_timer"));
+        for(boolean timed:new boolean[]{false,true}){
+            java.util.Set<String> expected=timed?extended:basic;
+            JSONArray declarations=DeviceTools.declarations(timed);
+            assertEquals(expected,toolNames(declarations));
+            JSONObject setup=GeminiProtocol.setup(GeminiProtocol.DEFAULT_MODEL,timed).getJSONObject("setup");
+            assertEquals(expected,toolNames(setup.getJSONArray("tools").getJSONObject(0).getJSONArray("functionDeclarations")));
+        }
+    }
+    private static java.util.Set<String> toolNames(JSONArray declarations)throws JSONException{
+        java.util.Set<String> names=new java.util.HashSet<>();
+        for(int i=0;i<declarations.length();i++){
+            String name=declarations.getJSONObject(i).getString("name");
+            assertTrue("Duplicate tool: "+name,names.add(name));
+        }
+        return names;
     }
     @Test public void integerValidation()throws Exception{
         assertEquals(30,DeviceTools.intArg(new JSONObject().put("percent",30),"percent",0,100));
