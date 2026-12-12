@@ -61,6 +61,9 @@ final class WakeWordListener {
         boolean friday="friday".equals(selected);
         AudioRecord recorder=null;
         long engine=0;
+        WakeEffects effects=null;
+        final float cutoff=WakeOptions.threshold(selected,AlphaPrefs.wakeCutoff(context,selected));
+        final boolean continuous=trial==null&&diagnostics!=null&&AlphaPrefs.wakeDiagnostics(context);
         // Keep a strong reference: the native engine retains the model pointer.
         ByteBuffer model=null;
         try {
@@ -73,7 +76,7 @@ final class WakeWordListener {
                 byte[] data=out.toByteArray();if(friday)data=android.util.Base64.decode(data,android.util.Base64.DEFAULT);
                 model=ByteBuffer.allocateDirect(data.length);model.put(data);model.rewind();
             }
-            engine=MicroWakeWord.nativeCreate(model,16000,10,friday?0.66f:0.85f,friday?10:5);
+            engine=MicroWakeWord.nativeCreate(model,16000,10,cutoff,friday?10:5);
             if(engine==0)throw new IllegalStateException("Wake-word engine unavailable");
             if(stopped)return false;
             if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
@@ -85,9 +88,11 @@ final class WakeWordListener {
             recorder=new AudioRecord(captureSource,16000,
                 AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min*4,8192));
             if(recorder.getState()!=AudioRecord.STATE_INITIALIZED)throw new IllegalStateException("Microphone unavailable");
+            effects=new WakeEffects(context,recorder,diagnostics);
             recorder.startRecording();
             if(recorder.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException("Microphone not recording");
             if(diagnostics!=null)diagnostics.accept("capture_started requested_source="+captureSource+" source="+recorder.getAudioSource()+" session="+recorder.getAudioSessionId()+" routed="+routed(recorder));
+            if(diagnostics!=null)diagnostics.accept("wake_config model="+selected+" threshold="+cutoff+" effective_threshold="+((int)(cutoff*255f)/255f)+" "+effects.snapshot(recorder));
             ready.run();
             if (trial != null) trial.start(SystemClock.elapsedRealtime());
             // Since 2026-09-15 this HAL delivers ~6x the requested rate regardless of format; the decimator measures the true
@@ -96,10 +101,12 @@ final class WakeWordListener {
             short[] raw=new short[1280];short[] frame=new short[160];int offset=0;
             double energy=0;long frames=0,peak=0,lastReport=SystemClock.elapsedRealtime();int lastFactor=1;
             android.media.AudioManager audio=(android.media.AudioManager)context.getSystemService(Context.AUDIO_SERVICE);
+            WakeMonitor monitor=continuous?new WakeMonitor(SystemClock.elapsedRealtime(),diagnostics):null;
             long nextMuteCheck=0;String lastSilenced="unknown";
             while(!stopped){
                 long checkAt=SystemClock.elapsedRealtime();
                 if (trial != null && trial.advance(checkAt)) return false;
+                if(monitor!=null&&monitor.due(checkAt))monitor.report(checkAt,false,"source="+captureSource+" session="+recorder.getAudioSessionId()+" decim="+decimator.factor()+" rate="+Math.round(decimator.measuredRate())+" queued="+decimator.available()+" "+effects.snapshot(recorder));
                 if(checkAt>=nextMuteCheck){
                     nextMuteCheck=checkAt+500;if(audio.isMicrophoneMute())return false;
                     String silenced=clientSilenced(recorder);
@@ -122,6 +129,10 @@ final class WakeWordListener {
                     for(short sample:frame){energy+=(double)sample*sample;if(Math.abs(sample)>peak)peak=Math.abs(sample);}
                     frames++;
                     boolean detected = MicroWakeWord.nativeProcessAudio(engine, frame);
+                    if(monitor!=null){
+                        monitor.frame(frame,MicroWakeWord.nativeLastWindowMean(engine),MicroWakeWord.nativeLastIgnoreWindows(engine),lastSilenced);
+                        if(detected)monitor.report(SystemClock.elapsedRealtime(),true,"source="+captureSource+" session="+recorder.getAudioSessionId()+" decim="+decimator.factor()+" rate="+Math.round(decimator.measuredRate())+" queued="+decimator.available());
+                    }
                     if (trial != null) {
                         trial.frame(frame, MicroWakeWord.nativeLastWindowMean(engine), detected, lastSilenced, decimator.factor());
                     } else if (detected) {
@@ -138,6 +149,7 @@ final class WakeWordListener {
             }
             return false;
         } finally {
+            if(effects!=null)effects.close();
             if(recorder!=null){try{recorder.stop();}catch(Exception ignored){}recorder.release();}
             if(engine!=0)MicroWakeWord.nativeDestroy(engine);
             // Reachability through teardown for the JNI-backed direct buffer.

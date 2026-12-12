@@ -15,14 +15,15 @@ public final class AlphaActivity extends Activity {
     private static final AtomicBoolean hotwordBusy=new AtomicBoolean();
     private EditText key,model;
     private Spinner wake,voice,wakeSource,liveSource;
-    private CheckBox timed;
+    private CheckBox timed, wakeDiagnostics;
+    private Spinner fridayCutoff,nabuCutoff,aec,ns,agc;
     private TextView status,google;
     private String pending;
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
         ScrollView scroll=new ScrollView(this);
         LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(16,12,16,12);scroll.addView(l);
-        TextView title=new TextView(this);title.setText("Friday · Alpha 0.4 · Prova wake");title.setTextSize(24);l.addView(title);
+        TextView title=new TextView(this);title.setText("Friday · Alpha 0.4.1 · Wake Lab");title.setTextSize(24);l.addView(title);
         status=new TextView(this);l.addView(status);
         key=new EditText(this);key.setSingleLine();key.setHint("Chiave API Gemini");key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);key.setText(AlphaPrefs.key(this));l.addView(key);
         model=new EditText(this);model.setSingleLine();model.setHint("Modello Gemini Live");model.setText(AlphaPrefs.model(this));l.addView(model);
@@ -39,6 +40,13 @@ public final class AlphaActivity extends Activity {
         button(lab,"7 / 7",v->{wakeSource.setSelection(AudioSourceOptions.index(7));liveSource.setSelection(AudioSourceOptions.index(7));});
         button(lab,"7 / 6",v->{wakeSource.setSelection(AudioSourceOptions.index(7));liveSource.setSelection(AudioSourceOptions.index(6));});
         button(lab,"6 / 7",v->{wakeSource.setSelection(AudioSourceOptions.index(6));liveSource.setSelection(AudioSourceOptions.index(7));});
+        wakeDiagnostics=new CheckBox(this);wakeDiagnostics.setText("Diagnostica wake continua (1 s)");wakeDiagnostics.setChecked(AlphaPrefs.wakeDiagnostics(this));l.addView(wakeDiagnostics);
+        fridayCutoff=cutoffPicker(l,"Soglia Hey Friday",AlphaPrefs.wakeCutoff(this,"friday"));
+        nabuCutoff=cutoffPicker(l,"Soglia Okay Nabu",AlphaPrefs.wakeCutoff(this,"nabu"));
+        aec=effectPicker(l,"AEC wake",AlphaPrefs.wakeEffect(this,"aec"));
+        ns=effectPicker(l,"NS wake",AlphaPrefs.wakeEffect(this,"ns"));
+        agc=effectPicker(l,"AGC wake",AlphaPrefs.wakeEffect(this,"agc"));
+        TextView effectHelp=new TextView(this);effectHelp.setText("Automatico = nessuna modifica; ON/OFF sperimentale solo microfono wake, non Gemini. Ferma prima di cambiare. Soglia bassa può causare false attivazioni.");l.addView(effectHelp);
         timed=new CheckBox(this);timed.setText("Sveglie e timer sperimentali (possibili crash UI Google)");timed.setChecked(AlphaPrefs.timed(this));l.addView(timed);
         LinearLayout row=new LinearLayout(this);l.addView(row);
         button(row,"Avvia",v->start("start"));button(row,"Parla ora",v->start("talk"));button(row,"Ferma",v->{stopService(new Intent(this,AlphaVoiceService.class));status.setText("Arresto richiesto");});
@@ -47,6 +55,7 @@ public final class AlphaActivity extends Activity {
             if (AlphaVoiceService.running) { status.setText("Premi Ferma, poi Prova wake locale."); return; }
             AlphaPrefs.get(this).edit().putString("wake",wake.getSelectedItemPosition()==0?"friday":"nabu")
                 .putInt("wake_source",AudioSourceOptions.at(wakeSource.getSelectedItemPosition())).apply();
+            saveWakeOptions();
             requestMic("trial");
         });
         TextView trialHelp=new TextView(this);
@@ -62,6 +71,25 @@ public final class AlphaActivity extends Activity {
         button(control,"Ripristina",v->hotword(null,true));
         TextView help=new TextView(this);help.setText("Avvia salva e attiva Friday senza cambiare schermata. Parla ora avvia senza wake word. Orologio Google apre il quadrante originale. Ok Google cambia solo su richiesta; Ferma non ripristina la hotword. Non usare il bridge sperimentale come unica sveglia.");l.addView(help);
         setContentView(scroll);refresh();
+    }
+    private Spinner cutoffPicker(LinearLayout layout,String name,int value){
+        String[] labels=new String[91];labels[0]="Predefinita modello";
+        for(int i=1;i<labels.length;i++)labels[i]=(i+9)+"%";
+        return picker(layout,name,labels,value==0?0:value-9);
+    }
+    private Spinner effectPicker(LinearLayout layout,String name,int value){
+        return picker(layout,name,new String[]{"Automatico (stock)","OFF (prova)","ON (prova)"},value);
+    }
+    private Spinner picker(LinearLayout layout,String name,String[] labels,int index){
+        TextView caption=new TextView(this);caption.setText(name);layout.addView(caption);
+        Spinner s=new Spinner(this);s.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels));s.setSelection(index);layout.addView(s);return s;
+    }
+    private int cutoffValue(Spinner s){int i=s.getSelectedItemPosition();return i<=0?0:i+9;}
+    private void saveWakeOptions(){
+        AlphaPrefs.get(this).edit().putBoolean("wake_diagnostics",wakeDiagnostics.isChecked())
+            .putInt("cutoff_friday",cutoffValue(fridayCutoff)).putInt("cutoff_nabu",cutoffValue(nabuCutoff))
+            .putInt("wake_effect_aec",aec.getSelectedItemPosition()).putInt("wake_effect_ns",ns.getSelectedItemPosition())
+            .putInt("wake_effect_agc",agc.getSelectedItemPosition()).apply();
     }
     private Spinner sourcePicker(LinearLayout layout,String label,int source){
         TextView caption=new TextView(this);caption.setText(label);layout.addView(caption);
@@ -101,6 +129,7 @@ public final class AlphaActivity extends Activity {
     }
     private void saveAndStart(String action){
         AlphaPrefs.get(this).edit().putString("key",key.getText().toString().trim()).putString("model",model.getText().toString().trim()).putString("wake",wake.getSelectedItemPosition()==0?"friday":"nabu").putString("voice",GeminiProtocol.VOICES[voice.getSelectedItemPosition()]).putBoolean("timed",timed.isChecked()).putInt("wake_source",AudioSourceOptions.at(wakeSource.getSelectedItemPosition())).putInt("live_source",AudioSourceOptions.at(liveSource.getSelectedItemPosition())).apply();
+        saveWakeOptions();
         requestMic(action);
     }
     private void requestMic(String action){

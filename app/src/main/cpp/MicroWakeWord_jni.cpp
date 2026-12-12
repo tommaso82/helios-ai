@@ -62,6 +62,10 @@ static jfloat nativeLastWindowMean(JNIEnv*, jclass, jlong handle) {
     return handle ? reinterpret_cast<MicroWakeWordEngine*>(handle)->lastWindowMean() : -1.0f;
 }
 
+static jint nativeLastIgnoreWindows(JNIEnv*, jclass, jlong handle) {
+    return handle ? reinterpret_cast<MicroWakeWordEngine*>(handle)->lastIgnoreWindows() : -100;
+}
+
 static void nativeReset(JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
     if (handle == 0) return;
     auto* engine = reinterpret_cast<MicroWakeWordEngine*>(handle);
@@ -78,6 +82,7 @@ static const JNINativeMethod methods[] = {
     {"nativeCreate", "(Ljava/nio/ByteBuffer;IIFI)J", reinterpret_cast<void*>(nativeCreate)},
     {"nativeProcessAudio", "(J[S)Z", reinterpret_cast<void*>(nativeProcessAudio)},
     {"nativeLastWindowMean", "(J)F", reinterpret_cast<void*>(nativeLastWindowMean)},
+    {"nativeLastIgnoreWindows", "(J)I", reinterpret_cast<void*>(nativeLastIgnoreWindows)},
     {"nativeReset", "(J)V", reinterpret_cast<void*>(nativeReset)},
     {"nativeDestroy", "(J)V", reinterpret_cast<void*>(nativeDestroy)},
 };

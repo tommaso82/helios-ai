@@ -268,6 +268,7 @@ bool MicroWakeWordEngine::checkDetection() {
 
     // Detection threshold: sum > cutoff * window_size
     lastWindowMean_ = static_cast<float>(sum) / (255.0f * slidingWindowSize_);
+    lastIgnoreWindows_ = ignoreWindows_; // state before detection resets
     return ignoreWindows_ >= 0 && sum > static_cast<uint32_t>(probabilityCutoff_) * static_cast<uint32_t>(slidingWindowSize_);
 }
 

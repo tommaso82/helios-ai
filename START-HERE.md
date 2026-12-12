@@ -1,3 +1,7 @@
+# Friday Alpha 0.4.1 — Wake Lab
+
+[Checkpoint e istruzioni correnti](docs/ALPHA-0.4.1.md). [Checkpoint 0.3](docs/SESSION-2026-12-12.md), [inventario APK](docs/VENDOR-APK-INVENTORY.md), [handover](docs/PROJECT-HANDOVER.md), [bridge](docs/NATIVE-BRIDGE-RESEARCH.md).
+
 # Friday Alpha 0.4 · prova della parola di attivazione
 
 Dalla 0.3 è stata aggiunta una prova locale con lo stesso modello, sorgente e percorso di cattura dell'assistente. Il motore ARMv7 è ricompilato dai sorgenti microWakeWord di Home Assistant Android al commit bdf91410ee54bf3a2baf698af5c071c5cbac4ea2, con un accesso in sola lettura alla media usata per la rilevazione. Le soglie normali sono 0,66 per Hey Friday e 0,85 per Okay Nabu. Internamente il motore quantizza la soglia su 255 livelli e applica il proprio periodo di riarmo.

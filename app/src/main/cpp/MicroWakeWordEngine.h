@@ -62,6 +62,7 @@ public:
      */
     void reset();
     float lastWindowMean() const { return lastWindowMean_; }
+    int lastIgnoreWindows() const { return lastIgnoreWindows_; }
 
 private:
     // Tensor arena size for the model interpreter
@@ -80,6 +81,7 @@ private:
     [[nodiscard]] bool processFeatureFrame(const int8_t* features);
     [[nodiscard]] bool checkDetection();
     float lastWindowMean_ = -1.0f;
+    int lastIgnoreWindows_ = -100;
     void resetDetectionState();
 
     // Feature extraction

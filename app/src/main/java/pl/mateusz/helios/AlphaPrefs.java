@@ -10,6 +10,9 @@ final class AlphaPrefs {
     static String voice(Context c){String v=get(c).getString("voice",GeminiProtocol.DEFAULT_VOICE);return GeminiProtocol.validVoice(v)?v:GeminiProtocol.DEFAULT_VOICE;}
     static int wakeSource(Context c){return AudioSourceOptions.sanitize(get(c).getInt("wake_source",AudioSourceOptions.DEFAULT));}
     static int liveSource(Context c){return AudioSourceOptions.sanitize(get(c).getInt("live_source",AudioSourceOptions.DEFAULT));}
+    static boolean wakeDiagnostics(Context c){return get(c).getBoolean("wake_diagnostics",false);}
+    static int wakeCutoff(Context c,String model){return WakeOptions.cutoff(get(c).getInt("cutoff_"+("friday".equals(model)?"friday":"nabu"),0));}
+    static int wakeEffect(Context c,String effect){return WakeOptions.effect(get(c).getInt("wake_effect_"+effect,0));}
     static boolean timed(Context c){return get(c).getBoolean("timed",false);}
     static String wakeLabel(Context c){return "nabu".equals(wake(c))?"Okay Nabu":"Hey Friday";}
 }
