@@ -1,3 +1,7 @@
+# Audit indipendente del percorso audio Google
+
+[Ultimo checkpoint diurno e mandato per il secondo analista](docs/WAKE-NATIVE-GOOGLE-AUDIT-2026-12-12.md) — difetto coda dimostrato, nessuna 0.4.2 implementata.
+
 # Friday Alpha 0.4.1 — Wake Lab
 
 [Checkpoint e istruzioni correnti](docs/ALPHA-0.4.1.md). [Checkpoint 0.3](docs/SESSION-2026-12-12.md), [inventario APK](docs/VENDOR-APK-INVENTORY.md), [handover](docs/PROJECT-HANDOVER.md), [bridge](docs/NATIVE-BRIDGE-RESEARCH.md).
