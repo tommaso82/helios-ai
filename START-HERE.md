@@ -1,5 +1,7 @@
 # Friday Alpha 0.4.2 — checkpoint aggiornato, 12 dicembre 2026
 
+**Supplemento corrente (reset e memoria neurale):** [audit e piano di validazione 0.4.3](docs/AUDIT-RESET-WAKE-FRIDAY-2026-12-12.md). Reset TFLM in-place candidato, campo recettivo Hey Friday 1,99 s; prova numerica ARM e warm-up empirico ancora da effettuare. Nessuna 0.4.3 implementata.
+
 **Punto di ripartenza corrente:** [prove fisiche e prossimi passi](docs/CHECKPOINT-ALPHA-0.4.2-2026-12-12.md) · [nuovo audit macchina a stati hotword Google](docs/AUDIT-GOOGLE-HOTWORD-STATE-2026-12-12.md).
 
 Build 0.4.2 installata e provata. Native 48k stereo / source 7 / mix: otto hit distinti, coesistenza Ok Google confermata dall'utente. Riarmo e timeout Live ancora da migliorare. Reverse engineering in corso, nessuna 0.4.3 implementata. Le sezioni sotto sono checkpoint storici preservati, non stato corrente.
