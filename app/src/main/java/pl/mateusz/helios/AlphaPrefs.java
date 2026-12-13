@@ -17,6 +17,10 @@ final class AlphaPrefs {
     static int wakeEffect(Context c,String effect){return WakeOptions.effect(get(c).getInt("wake_effect_"+effect,0));}
     static boolean persistentAudio(Context c){return get(c).getBoolean("persistent_audio",true);}
     static boolean rapidWake(Context c){return get(c).getBoolean("wake_rapid",true);}
+    static TurnPolicy.UserMode conversationMode(Context c){
+        try{return TurnPolicy.UserMode.fromPreference(get(c).getString("conversation_mode","natural"));}
+        catch(ClassCastException e){return TurnPolicy.UserMode.NATURAL;}
+    }
     static boolean listenCue(Context c){return get(c).getBoolean("listen_cue",true);}
     static int listenCueVolume(Context c){return WakeOptions.cueVolume(get(c).getInt("listen_cue_volume",WakeOptions.DEFAULT_CUE_VOLUME));}
     static boolean timed(Context c){return get(c).getBoolean("timed",false);}

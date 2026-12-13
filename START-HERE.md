@@ -1,5 +1,16 @@
 # Friday Alpha 0.5.2 — stato corrente, 13 dicembre 2026
 
+## Alpha 0.5.3 — candidata per collaudo, solo follow-up
+
+Versione applicativa 0.5.3-alpha, versionCode 58. La 0.5.2 (57) rimane il riferimento installato fino a un nuovo test fisico. Nessuna modifica alle funzionalità native, al bridge timed, ai modelli wake, alla sorgente PCM persistente o alle dipendenze. Non usare il bridge sperimentale per sveglie essenziali.
+
+- Preferenza `conversation_mode`: Essenziale, Naturale (default), Continuativa; salvata con Avvia/Parla ora, letta alla prossima sessione.
+- `TurnPolicy` JVM: COMPLETE su turno vuoto/errore, trascrizione assente, chiusura breve o comando mutativo/stato verificato; domanda finale prevale sui tool verificati e produce EXPECT_REPLY. Elenco/fallimento senza domanda e risposta discorsiva seguono la modalità scelta. Trascrizione di output parallela all'audio, solo coda circolare di 256 caratteri in RAM, azzerata al confine del turno; delta puri esclusi dalla coda di 128 messaggi; nessun testo nei log. La punteggiatura è una euristica, non un riconoscimento semantico del destinatario.
+- Essenziale: nessuna prosecuzione spontanea, risposta attesa 5 s; Naturale: 2,5 s spontanei / 5 s attesi, massimo 2 spontanei consecutivi; Continuativa: 4 s / 6 s, massimo 6 spontanei. Un chiarimento ammesso resetta il contatore. Limite per sessione: 6 riaperture/60 s (Essenziale/Naturale) oppure 12/120 s (Continuativa), inclusi i chiarimenti. Restano i limiti generali di 20 turni e 8 min.
+- Persistente: iniziale 12 s, VAD 2, 8/12 frame da 10 ms, lead 200 ms, quiet 900 ms, max cattura 30 s; EXPECT_REPLY stesso profilo con finestra propria; CONTINUE VAD 3, 14/25, lead 300 ms, quiet 700 ms, max 12 s. Grazia di 300 ms solo con onset in corso al timeout; guardia 350 ms dopo il drain solo se riapre. Cue solo iniziale se abilitato. Il percorso legacy mantiene il suo VAD/endpoint precedente ma usa politica, finestre, cap di cattura e cue della decisione.
+- Telemetria `turn_policy`: stato, motivo, modalità, finestra, presenza trascrizione, domanda, chiusura, turno vuoto; niente testo/PCM. Nessun nuovo gate RMS. Il prompt invita a domande esplicite e a ignorare parlato estraneo: il VAD non distingue comunque TV e destinatario.
+- CI esegue testDebugUnitTest e assembleDebug con ABI armeabi-v7a e verifica versionCode 58. Esito da leggere sulla run di questo commit; nessun collaudo hardware eseguito. Prove sul Lenovo: comando verificato (chiusura immediata), domanda mancante (risposta breve), informazione (follow-up naturale), saluto, silenzio/TV, fine finestra, limite consecutivo, le tre modalità. Controllare soltanto log aggregati e tempi di riarmo; nessuna modifica a sorgenti/effetti audio durante il confronto.
+
 ## Aggiornamento del 13 dicembre — secondo dossier incrementale ricevuto
 
 [Dossier integrale del collega: contratti locali e limiti di accesso](docs/Friday-Contratti-diretti-2026-12-13.md). Originale conservato senza modifiche, Git blob `9ce3683f8f0ab510afc50eed6c9bfa59d37e5b8b`, SHA-256 `a16815f4c081aad8f18a377a49c570a733623f071d5be9af04a7909f9bb313c6`. Le evidenze statiche e le ipotesi sono attribuite al dossier; non sono una nuova verifica indipendente dei binari o sul clock.

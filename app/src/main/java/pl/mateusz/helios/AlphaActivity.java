@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class AlphaActivity extends Activity {
     private static final AtomicBoolean hotwordBusy=new AtomicBoolean();
     private EditText key,model;
-    private Spinner wake,voice,wakeSource,liveSource;
+    private Spinner wake,voice,wakeSource,liveSource,conversationMode;
     private CheckBox timed, wakeDiagnostics, rapidWake, listenCue, persistentAudio;
     private Spinner fridayCutoff,nabuCutoff,jarvisCutoff,aec,ns,agc,wakeProfile,wakeChannel,cueVolume;
     private TextView status,google;
@@ -23,7 +23,7 @@ public final class AlphaActivity extends Activity {
         super.onCreate(b);
         ScrollView scroll=new ScrollView(this);
         LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(16,12,16,12);scroll.addView(l);
-        TextView title=new TextView(this);title.setText("Friday · Alpha 0.5.0 · Audio persistente");title.setTextSize(24);l.addView(title);
+        TextView title=new TextView(this);title.setText("Friday · Alpha 0.5.3 · Audio persistente");title.setTextSize(24);l.addView(title);
         status=new TextView(this);l.addView(status);
         key=new EditText(this);key.setSingleLine();key.setHint("Chiave API Gemini");key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);key.setText(AlphaPrefs.key(this));l.addView(key);
         model=new EditText(this);model.setSingleLine();model.setHint("Modello Gemini Live");model.setText(AlphaPrefs.model(this));l.addView(model);
@@ -31,6 +31,7 @@ public final class AlphaActivity extends Activity {
         TextView voiceLabel=new TextView(this);voiceLabel.setText("Voce Gemini (dalla prossima sessione)");l.addView(voiceLabel);
         voice=new Spinner(this);voice.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,GeminiProtocol.VOICES));
         int selectedVoice=java.util.Arrays.asList(GeminiProtocol.VOICES).indexOf(AlphaPrefs.voice(this));voice.setSelection(Math.max(0,selectedVoice));l.addView(voice);
+        conversationMode=picker(l,"Conversazione (dalla prossima sessione)",new String[]{"Essenziale","Naturale","Continuativa"},AlphaPrefs.conversationMode(this).ordinal());
         TextView audioLab=new TextView(this);audioLab.setText("Audio Lab · provider persistente");audioLab.setTextSize(18);l.addView(audioLab);
         wakeProfile=picker(l,"Pipeline wake",WakeCaptureOptions.labels(),AlphaPrefs.wakeProfile(this));
         wakeChannel=picker(l,"Canale (solo Native Stereo)",WakeCaptureOptions.channelLabels(),AlphaPrefs.wakeChannel(this));
@@ -45,7 +46,7 @@ public final class AlphaActivity extends Activity {
         button(lab,"6 / 7",v->{wakeSource.setSelection(AudioSourceOptions.index(6));liveSource.setSelection(AudioSourceOptions.index(7));});
         wakeDiagnostics=new CheckBox(this);wakeDiagnostics.setText("Diagnostica wake continua (1 s)");wakeDiagnostics.setChecked(AlphaPrefs.wakeDiagnostics(this));l.addView(wakeDiagnostics);
         rapidWake=new CheckBox(this);rapidWake.setText("Riarmo rapido (sperimentale; solo Realtime/Native)");rapidWake.setChecked(AlphaPrefs.rapidWake(this));l.addView(rapidWake);
-        listenCue=new CheckBox(this);listenCue.setText("Segnale acustico di ascolto Gemini");listenCue.setChecked(AlphaPrefs.listenCue(this));l.addView(listenCue);
+        listenCue=new CheckBox(this);listenCue.setText("Segnale acustico di ascolto iniziale Gemini");listenCue.setChecked(AlphaPrefs.listenCue(this));l.addView(listenCue);
         String[] cueVolumes=new String[100];
         for(int i=0;i<cueVolumes.length;i++)cueVolumes[i]=(i+1)+"%";
         cueVolume=picker(l,"Volume segnale acustico",cueVolumes,AlphaPrefs.listenCueVolume(this)-1);
@@ -138,7 +139,7 @@ public final class AlphaActivity extends Activity {
         }else saveAndStart(action);
     }
     private void saveAndStart(String action){
-        AlphaPrefs.get(this).edit().putString("key",key.getText().toString().trim()).putString("model",model.getText().toString().trim()).putString("wake",WakeOptions.id(wake.getSelectedItemPosition())).putString("voice",GeminiProtocol.VOICES[voice.getSelectedItemPosition()]).putBoolean("timed",timed.isChecked()).putInt("wake_source",AudioSourceOptions.at(wakeSource.getSelectedItemPosition())).putInt("live_source",AudioSourceOptions.at(liveSource.getSelectedItemPosition())).apply();
+        AlphaPrefs.get(this).edit().putString("key",key.getText().toString().trim()).putString("model",model.getText().toString().trim()).putString("wake",WakeOptions.id(wake.getSelectedItemPosition())).putString("voice",GeminiProtocol.VOICES[voice.getSelectedItemPosition()]).putString("conversation_mode",conversationMode.getSelectedItemPosition()==0?"essential":conversationMode.getSelectedItemPosition()==2?"continuous":"natural").putBoolean("timed",timed.isChecked()).putInt("wake_source",AudioSourceOptions.at(wakeSource.getSelectedItemPosition())).putInt("live_source",AudioSourceOptions.at(liveSource.getSelectedItemPosition())).apply();
         saveWakeOptions();
         requestMic(action);
     }
