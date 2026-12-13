@@ -1,5 +1,14 @@
 # Friday Alpha 0.5.2 — stato corrente, 13 dicembre 2026
 
+## Alpha 0.5.5 — funzioni native temporali e luminosità
+
+Candidata 0.5.5-alpha, versionCode 60, base [fee0d95](https://github.com/tommaso82/helios-ai/commit/fee0d95ba2cd75aeed68dfc1d2039df8fb12a356). Quattro tool base e sedici tool temporali opt-in (`timed`), 20 complessivi, 18 mutativi. Audio persistente, wake, follow-up 0.5.4, buffer/queue, manifest, dipendenze e processi invariati; nessuna query D5.
+
+- D23: edit singola/ricorrente, data/giorni/orario opzionali, conversioni con conservazione campi esterni e sconosciuti del time; se una singola modificata senza data finirebbe nel passato, prossima occorrenza futura. Validazione data/DST e duplicati, verifica calendario e stato. Skip ricorrente attiva T9, snooze T4, stop T3. Per gli ultimi tre il riscontro è limitato a richiesta correlata e snapshot, non prova del salto o dello squillo.
+- D4: CREATE_TIMER, ADD_TIME_TO_TIMER e RESET_TIMER tipizzati come nel [dossier §1–2](docs/Friday-Contratti-diretti-2026-12-13.md). Un solo invio, ACK correlato facoltativo entro 1800 ms, attesa 250 ms senza ACK e nuovo D23; callback malformata/overflow = unknown, nessun retry cieco. CREATE confronta nuovi timer e durata, ADD confronto delta, RESET durata/scadenza; per ADD è richiesta una variazione positiva (tolleranza 3000 ms non deve accettare snapshot invariato), per RESET cambio scadenza o transizione da pausa. Verifiche conservative, non prova indipendente di autorizzazione o persistenza/ringing. Timer brevissimi possono scadere prima dello snapshot: unknown, non ripetere. Campo .4 esposto come paused_remaining_ms solo stato 2: forte evidenza statica, ancora da confermare fisicamente.
+- Luminosità: set_brightness (0–100 → 0–255, manuale), set_auto_brightness (booleano), solo se WRITE_SETTINGS già concesso; verifica rilettura Android, non misura luminanza. Stato include modalità Android, can_write_settings e C14 opzionale. Nessun nuovo permesso.
+- Test JVM estesi: tool esatti/argomenti, conversioni calendario, T9, wire D4 e timer in pausa, classificazione 20 nomi. CI esegue testDebugUnitTest e assembleDebug ARMv7 e verifica v60. Collaudo sul dispositivo necessario, prima con timer/sveglie non essenziali, una mutazione alla volta, controllo UI, tempo effettivo e stabilità del canale. Non usare il bridge sperimentale come unica sveglia.
+
 ## Alpha 0.5.4 — microfix follow-up dopo il collaudo della 0.5.3
 
 Versione 0.5.4-alpha, versionCode 59. Base applicativa [1076cb5](https://github.com/tommaso82/helios-ai/commit/1076cb54dd380000b6bbbba5f0f9928235d68ef8), [CI 0.5.3 riuscita](https://github.com/tommaso82/helios-ai/actions/runs/49115050347). Collaudo fisico della 0.5.3 riferito dal proprietario: 13 sessioni, nessun eco TTS passato, guardia di 350 ms troppo lunga per un ringraziamento immediato. Nessun log integrale o nuova prova fisica della 0.5.4 acquisiti.

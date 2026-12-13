@@ -8,6 +8,7 @@ final class TimedProtocol {
     static final int MAX_BYTES=262144;
     static byte[] num(int field,long value){ByteArrayOutputStream out=new ByteArrayOutputStream(); varint(out,field*8L);varint(out,value);return out.toByteArray();}
     static byte[] msg(int field,byte[] value){ByteArrayOutputStream out=new ByteArrayOutputStream();varint(out,field*8L+2);varint(out,value.length);out.write(value,0,value.length);return out.toByteArray();}
+    static byte[] str(int field,String value){return msg(field,value.getBytes(StandardCharsets.UTF_8));}
     static byte[] join(byte[]... parts){ByteArrayOutputStream out=new ByteArrayOutputStream();for(byte[] p:parts)out.write(p,0,p.length);return out.toByteArray();}
     static void varint(ByteArrayOutputStream out,long n){while((n&~127L)!=0){out.write((int)(n&127)|128);n>>>=7;}out.write((int)n);}
     static byte[] request(long id,int op,byte[] payload){return join(msg(1,num(1,id)),msg(23,msg(op,payload)));}
@@ -21,20 +22,82 @@ final class TimedProtocol {
         return request(id,5,schedule.wire());
     }
     static byte[] edit(long id,Event e,AlarmSchedule schedule){
-        if(!e.alarm||e.schedule==null||e.schedule.recurring()!=schedule.recurring())throw new IllegalArgumentException("alarm schedule");
-        // Only alter the clock time. Keep date/recurrence bytes, ringtone,
-        // event metadata and unknown fields (including nested time fields).
-        if(!Objects.equals(e.schedule.date,schedule.date)||!e.schedule.days.equals(schedule.days))throw new IllegalArgumentException("calendar change");
-        List<Field> original=parse(e.raw);
+        if(!e.alarm||e.schedule==null||schedule==null)throw new IllegalArgumentException("alarm schedule");
+        List<Field> original=parse(e.raw),replacement=parse(schedule.wire());
         ByteArrayOutputStream time=new ByteArrayOutputStream();
         for(Field f:parse(bytes(original,2)))if(f.n<1||f.n>4)time.write(f.raw,0,f.raw.length);
-        byte[] replacement=bytes(parse(schedule.wire()),2);time.write(replacement,0,replacement.length);
+        byte[] newTime=bytes(replacement,2);time.write(newTime,0,newTime.length);
+        int calendarField=schedule.recurring()?4:3;
+        byte[] calendar=msg(calendarField,bytes(replacement,calendarField));
         ByteArrayOutputStream out=new ByteArrayOutputStream();
         for(Field f:original){
+            if(f.n==3||f.n==4)continue;
             byte[] raw=f.n==2?msg(2,time.toByteArray()):f.raw;
             out.write(raw,0,raw.length);
+            if(f.n==2)out.write(calendar,0,calendar.length);
         }
         return request(id,8,join(msg(1,e.idBytes),msg(2,out.toByteArray())));
+    }
+    static byte[] skipNext(long id,Event e){
+        if(!e.alarm||e.schedule==null||!e.schedule.recurring())throw new IllegalArgumentException("recurring alarm required");
+        return request(id,9,msg(1,e.idBytes));
+    }
+    // D4: only the typed ClientOp envelope; never a text query.
+    static byte[] clientOp(long id,String opName,String argKey,String typeName,byte[] argPayload){
+        byte[] protobuf=join(str(1,typeName),msg(2,argPayload));
+        byte[] entry=join(str(1,argKey),msg(2,protobuf));
+        byte[] op=join(str(1,opName),msg(2,msg(1,entry)));
+        return join(msg(1,num(1,id)),msg(4,msg(1,op)));
+    }
+    static String cleanLabel(String label){
+        if(label==null)return "";
+        StringBuilder out=new StringBuilder(Math.min(label.length(),60));
+        for(int i=0;i<label.length()&&out.length()<60;){
+            int cp=label.codePointAt(i);i+=Character.charCount(cp);
+            if(Character.isISOControl(cp))cp=' ';
+            if(out.length()+Character.charCount(cp)>60)break;
+            out.appendCodePoint(cp);
+        }
+        return out.toString().trim();
+    }
+    static byte[] createTimer(long id,String timerId,long durationMs,long deadlineEpochMs,String label){
+        if(timerId==null||timerId.isEmpty()||timerId.getBytes(StandardCharsets.UTF_8).length>128||
+                durationMs<1000||durationMs>86_400_000L||durationMs%1000L!=0||deadlineEpochMs<=0)
+            throw new IllegalArgumentException("timer arguments");
+        byte[] timer=join(str(1,timerId),num(2,1),num(3,durationMs),num(5,deadlineEpochMs));
+        String name=cleanLabel(label);
+        if(!name.isEmpty())timer=join(timer,str(6,name));
+        return clientOp(id,"timer.CREATE_TIMER","timer_params","assistant.api.params.TimerParams",msg(1,timer));
+    }
+    static byte[] addTimeToTimer(long id,Event e,int addSeconds){
+        if(e.alarm||addSeconds<1||addSeconds>86400)throw new IllegalArgumentException("timer extension");
+        return clientOp(id,"timer.ADD_TIME_TO_TIMER","timer_add_time_to_timer_args",
+                "assistant.api.client_op.TimerAddTimeToTimerArgs",join(msg(1,e.idBytes),num(2,addSeconds)));
+    }
+    static byte[] resetTimer(long id,Event e){
+        if(e.alarm)throw new IllegalArgumentException("timer required");
+        return clientOp(id,"timer.RESET_TIMER","timer_reset_timer_args",
+                "assistant.api.client_op.TimerResetTimerArgs",msg(1,e.idBytes));
+    }
+    // Tolerance must not verify an unchanged timer for a 1-3 second extension.
+    private static boolean positiveDelta(Long before,Long after,long deltaMs){
+        if(before==null||after==null||after<=before)return false;
+        long actual=after-before;
+        return actual>=Math.max(1L,deltaMs-3000L)&&actual<=deltaMs+3000L;
+    }
+    static boolean timerAddVerified(Event before,Event current,long deltaMs){
+        if(current==null||current.state!=before.state)return false;
+        if(before.state==1){
+            boolean duration=before.durationMs!=null&&current.durationMs!=null&&
+                    current.durationMs>before.durationMs&&current.durationMs-before.durationMs==deltaMs;
+            return duration||positiveDelta(before.deadlineMs,current.deadlineMs,deltaMs);
+        }
+        return before.state==2&&positiveDelta(before.alternateTimeMs,current.alternateTimeMs,deltaMs);
+    }
+    static boolean timerResetVerified(Event before,Event current,long nowMs){
+        return current!=null&&current.state==1&&current.deadlineMs!=null&&current.durationMs!=null&&
+                (before.state==2||!Objects.equals(before.deadlineMs,current.deadlineMs))&&
+                Math.abs((current.deadlineMs-nowMs)-current.durationMs)<=10_000L;
     }
     static byte[] list(long id){return request(id,1,new byte[0]);}
     static byte[] stop(long id){return request(id,3,num(1,1));}

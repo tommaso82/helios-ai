@@ -96,30 +96,30 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/friday-alpha-0.5.4.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose dist/friday-alpha-0.5.4.apk
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging dist/friday-alpha-0.5.4.apk | tee dist/apk-info.txt
+          cp app/build/outputs/apk/debug/app-debug.apk dist/friday-alpha-0.5.5.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose dist/friday-alpha-0.5.5.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging dist/friday-alpha-0.5.5.apk | tee dist/apk-info.txt
           grep -F "package: name='pl.mateusz.helios.ai'" dist/apk-info.txt
-          unzip -Z1 dist/friday-alpha-0.5.4.apk | grep -Fx 'lib/armeabi-v7a/libmicrowakeword.so'
-          unzip -Z1 dist/friday-alpha-0.5.4.apk | grep -Fx 'assets/wakeword/hey_friday.b64'
-          unzip -Z1 dist/friday-alpha-0.5.4.apk | grep -Fx 'assets/wakeword/okay_nabu.tflite'
-          unzip -p dist/friday-alpha-0.5.4.apk assets/wakeword/hey_jarvis.b64 | base64 -d > "$RUNNER_TEMP/hey_jarvis.tflite"
+          unzip -Z1 dist/friday-alpha-0.5.5.apk | grep -Fx 'lib/armeabi-v7a/libmicrowakeword.so'
+          unzip -Z1 dist/friday-alpha-0.5.5.apk | grep -Fx 'assets/wakeword/hey_friday.b64'
+          unzip -Z1 dist/friday-alpha-0.5.5.apk | grep -Fx 'assets/wakeword/okay_nabu.tflite'
+          unzip -p dist/friday-alpha-0.5.5.apk assets/wakeword/hey_jarvis.b64 | base64 -d > "$RUNNER_TEMP/hey_jarvis.tflite"
           test "$(git hash-object "$RUNNER_TEMP/hey_jarvis.tflite")" = 0075302434cc72a460ced0b8f6c09c69214e5cf0
-          unzip -Z1 dist/friday-alpha-0.5.4.apk | grep -Fx 'assets/wakeword/LICENSE-hey-jarvis.txt'
-          unzip -p dist/friday-alpha-0.5.4.apk lib/armeabi-v7a/libmicrowakeword.so > "$RUNNER_TEMP/wake-engine.so"
+          unzip -Z1 dist/friday-alpha-0.5.5.apk | grep -Fx 'assets/wakeword/LICENSE-hey-jarvis.txt'
+          unzip -p dist/friday-alpha-0.5.5.apk lib/armeabi-v7a/libmicrowakeword.so > "$RUNNER_TEMP/wake-engine.so"
           readelf -h "$RUNNER_TEMP/wake-engine.so" | grep -E 'Machine:.*ARM'
           grep -aFq 'nativeLastWindowMean' "$RUNNER_TEMP/wake-engine.so"
           grep -aFq 'nativeLastIgnoreWindows' "$RUNNER_TEMP/wake-engine.so"
           grep -aFq 'nativeResetChecked' "$RUNNER_TEMP/wake-engine.so"
           grep -aFq 'nativeLastRaw' "$RUNNER_TEMP/wake-engine.so"
           grep -aFq 'Java_pl_mateusz_helios_WebRtcVad_nativeProcess' "$RUNNER_TEMP/wake-engine.so"
-          grep -F "versionCode='59'" dist/apk-info.txt
-          unzip -Z1 dist/friday-alpha-0.5.4.apk | grep -Fx 'assets/licenses/libfvad-LICENSE.txt'
-          (cd dist && sha256sum friday-alpha-0.5.4.apk > SHA256SUMS)
+          grep -F "versionCode='60'" dist/apk-info.txt
+          unzip -Z1 dist/friday-alpha-0.5.5.apk | grep -Fx 'assets/licenses/libfvad-LICENSE.txt'
+          (cd dist && sha256sum friday-alpha-0.5.5.apk > SHA256SUMS)
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: friday-alpha-0.5.4-arm32
+          name: friday-alpha-0.5.5-arm32
           path: dist/
           if-no-files-found: error
           retention-days: 30

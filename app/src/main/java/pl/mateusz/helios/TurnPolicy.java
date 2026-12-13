@@ -104,7 +104,10 @@ final class TurnPolicy {
         switch(name){
             case "set_volume":case "create_alarm":case "create_recurring_alarm":
             case "edit_alarm":case "enable_alarm":case "disable_alarm":case "delete_alarm":
-            case "pause_timer":case "resume_timer":case "delete_timer":return true;
+            case "pause_timer":case "resume_timer":case "delete_timer":
+            case "set_brightness":case "set_auto_brightness":case "skip_next_alarm":
+            case "snooze_alarm":case "stop_ringing":case "create_timer":
+            case "add_time_to_timer":case "reset_timer":return true;
             default:return false;
         }
     }

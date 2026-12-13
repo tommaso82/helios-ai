@@ -88,6 +88,29 @@ public final class TimedBridgeService extends Service {
             }
             throw new TimeoutException("No correlated reply");
         }
+        boolean sendClientOp(long id,byte[] payload)throws Exception{
+            if(cb.overflow||cb.malformed)throw new IllegalStateException("callback unhealthy");
+            core.call(NativeBinding.CORE,5,p->p.writeByteArray(payload));
+            long until=SystemClock.elapsedRealtime()+1800;
+            while(SystemClock.elapsedRealtime()<until){
+                if(cb.overflow||cb.malformed)throw new IllegalStateException("callback unhealthy");
+                long remaining=until-SystemClock.elapsedRealtime();
+                if(remaining<=0)break;
+                byte[] bytes=cb.results.poll(Math.min(100,remaining),TimeUnit.MILLISECONDS);
+                if(bytes==null)continue;
+                try{
+                    byte[] result=TimedProtocol.bytes(TimedProtocol.parse(bytes),4);
+                    if(result==null)continue;
+                    if(TimedProtocol.requestId(TimedProtocol.parse(result))==id){
+                        if(cb.overflow||cb.malformed)throw new IllegalStateException("callback unhealthy");
+                        return true;
+                    }
+                }catch(IllegalArgumentException e){throw new IllegalStateException("malformed callback",e);}
+            }
+            SystemClock.sleep(250);
+            if(cb.overflow||cb.malformed)throw new IllegalStateException("callback unhealthy");
+            return false; // no retry; the next complete snapshot decides
+        }
         Snapshot list()throws Exception{
             long n=id();List<TimedProtocol.Field> result=request(n,TimedProtocol.list(n));
             try{
@@ -109,7 +132,7 @@ public final class TimedBridgeService extends Service {
                 }else if(!e.alarm){
                     if(e.durationMs!=null)item.put("duration_ms",e.durationMs);
                     if(e.state==1&&e.deadlineMs!=null)item.put("deadline_epoch_ms",e.deadlineMs).put("remaining_ms",Math.max(0,e.deadlineMs-System.currentTimeMillis()));
-                    // field4 meaning is not verified; do not present it as remaining time.
+                    if(e.state==2&&e.alternateTimeMs!=null)item.put("paused_remaining_ms",e.alternateTimeMs);
                 }
                 out.put(item);
             }return out;
@@ -132,6 +155,13 @@ public final class TimedBridgeService extends Service {
         }
         static boolean sameSchedule(TimedProtocol.Event e,AlarmSchedule a){return e.schedule!=null&&e.schedule.same(a);}
         static JSONObject unknown(){return DeviceTools.outcome("unknown","Cambiamento non verificato; non ripetere");}
+        static JSONObject timerResult(TimedProtocol.Event current,boolean ack)throws JSONException{
+            JSONObject result=DeviceTools.outcome("verified","Timer verificato nello snapshot nativo").put("ref",ref(current)).put("state",current.state).put("ack",ack);
+            if(current.durationMs!=null)result.put("duration_ms",current.durationMs);
+            if(current.state==1&&current.deadlineMs!=null)result.put("deadline_epoch_ms",current.deadlineMs).put("remaining_ms",Math.max(0,current.deadlineMs-System.currentTimeMillis()));
+            if(current.state==2&&current.alternateTimeMs!=null)result.put("paused_remaining_ms",current.alternateTimeMs);
+            return result;
+        }
         JSONObject execute(String op,JSONObject args)throws Exception{
             Snapshot before=list();
             if("list_events".equals(op))return DeviceTools.outcome("verified","Snapshot nativo correlato").put("alarms",json(before.alarms)).put("timers",json(before.timers));
@@ -147,23 +177,89 @@ public final class TimedBridgeService extends Service {
                 if(found!=null)return DeviceTools.outcome("verified","Sveglia presente nell'elenco nativo").put("schedule",schedule.description()).put("ref",ref(found));
                 return unknown();
             }
-            boolean alarm=Arrays.asList("disable_alarm","enable_alarm","delete_alarm","edit_alarm").contains(op);
-            if(!alarm&&!Arrays.asList("pause_timer","resume_timer","delete_timer").contains(op))return DeviceTools.outcome("rejected","Comando non disponibile");
+            if("stop_ringing".equals(op)){
+                long n=id();request(n,TimedProtocol.stop(n));list();
+                return DeviceTools.outcome("verified","Segnale di arresto suoneria confermato; effetto acustico non osservabile dal bridge");
+            }
+            if("create_timer".equals(op)){
+                int seconds=DeviceTools.intArg(args,"seconds",1,86400);
+                String label="";
+                if(args.has("label")){
+                    Object value=args.opt("label");
+                    if(!(value instanceof String))throw new IllegalArgumentException("label");
+                    label=TimedProtocol.cleanLabel((String)value);
+                }
+                String timerId="friday-"+UUID.randomUUID().toString();
+                long durationMs=seconds*1000L,deadlineMs=System.currentTimeMillis()+durationMs,n=id();
+                boolean ack=sendClientOp(n,TimedProtocol.createTimer(n,timerId,durationMs,deadlineMs,label));
+                Snapshot after=list();TimedProtocol.Event found=null;
+                for(TimedProtocol.Event e:after.timers){
+                    if(same(before.timers,e)==null&&e.durationMs!=null&&e.durationMs==durationMs&&e.state==1){
+                        if(found!=null)return unknown().put("ack",ack);
+                        found=e;
+                    }
+                }
+                return found!=null?timerResult(found,ack):unknown().put("ack",ack);
+            }
+            boolean alarm=Arrays.asList("disable_alarm","enable_alarm","delete_alarm","edit_alarm","skip_next_alarm","snooze_alarm").contains(op);
+            if(!alarm&&!Arrays.asList("pause_timer","resume_timer","delete_timer","add_time_to_timer","reset_timer").contains(op))return DeviceTools.outcome("rejected","Comando non disponibile");
             String ref=stringArg(args,"ref");if(!ref.matches("[0-9a-f]{64}"))return DeviceTools.outcome("rejected","Riferimento non valido; rileggi elenco");
             TimedProtocol.Event event=find(alarm?before.alarms:before.timers,ref);
             if(event==null)return DeviceTools.outcome("rejected","Evento non trovato");
+            if("snooze_alarm".equals(op)){
+                if(!event.alarm||event.state==4)return DeviceTools.outcome("rejected","Sveglia disabilitata o non valida");
+                long n=id();request(n,TimedProtocol.snooze(n,event));
+                TimedProtocol.Event current=same(list().alarms,event);
+                if(current==null)return unknown();
+                return DeviceTools.outcome("verified","Richiesta snooze correlata, sveglia presente nello snapshot; squillo da verificare")
+                        .put("ref",ref(current)).put("state_before",event.state).put("state_after",current.state);
+            }
+            if("skip_next_alarm".equals(op)){
+                if(!event.alarm||event.schedule==null||!event.schedule.recurring()||event.state!=1)
+                    return DeviceTools.outcome("rejected","Serve una sveglia ricorrente attiva");
+                long n=id();request(n,TimedProtocol.skipNext(n,event));
+                TimedProtocol.Event current=same(list().alarms,event);
+                if(current==null)return unknown();
+                return DeviceTools.outcome("verified","Richiesta salto correlata, sveglia presente nello snapshot; prossima occorrenza da verificare")
+                        .put("ref",ref(current)).put("state",current.state);
+            }
             if(!event.mutableState())return DeviceTools.outcome("rejected","Stato non riconosciuto o evento in corso; usa interfaccia originale");
+            if("add_time_to_timer".equals(op)){
+                int seconds=DeviceTools.intArg(args,"seconds",1,86400);
+                long deltaMs=seconds*1000L,n=id();
+                boolean ack=sendClientOp(n,TimedProtocol.addTimeToTimer(n,event,seconds));
+                TimedProtocol.Event current=same(list().timers,event);
+                boolean verified=TimedProtocol.timerAddVerified(event,current,deltaMs);
+                return verified?timerResult(current,ack):unknown().put("ack",ack);
+            }
+            if("reset_timer".equals(op)){
+                long n=id();
+                boolean ack=sendClientOp(n,TimedProtocol.resetTimer(n,event));
+                TimedProtocol.Event current=same(list().timers,event);
+                boolean verified=TimedProtocol.timerResetVerified(event,current,System.currentTimeMillis());
+                return verified?timerResult(current,ack):unknown().put("ack",ack);
+            }
             if("edit_alarm".equals(op)){
                 if(event.schedule==null)return DeviceTools.outcome("rejected","Calendario originale non decodificato");
-                if(args.has("days")||args.has("date"))return DeviceTools.outcome("rejected","Questa modifica conserva data e ricorrenza; cambia solo l'orario");
-                int h=DeviceTools.intArg(args,"hour",0,23),m=DeviceTools.intArg(args,"minute",0,59);
-                AlarmSchedule old=event.schedule,schedule=old.recurring()?AlarmSchedule.recurring(h,m,old.days):AlarmSchedule.single(h,m,old.date);
-                schedule.validateFuture(ZonedDateTime.now());
-                if(old.same(schedule))return DeviceTools.outcome("verified","Sveglia già all'orario richiesto");
+                if(args.has("days")&&args.has("date"))return DeviceTools.outcome("rejected","Data e ricorrenza incompatibili");
+                if(!args.has("hour")&&!args.has("minute")&&!args.has("date")&&!args.has("days"))
+                    return DeviceTools.outcome("rejected","Nessun campo modificabile");
+                AlarmSchedule old=event.schedule;
+                int h=args.has("hour")?DeviceTools.intArg(args,"hour",0,23):old.hour;
+                int m=args.has("minute")?DeviceTools.intArg(args,"minute",0,59):old.minute;
+                ZonedDateTime now=ZonedDateTime.now();
+                AlarmSchedule schedule;
+                if(args.has("days"))schedule=AlarmSchedule.recurring(h,m,dayArgs(args));
+                else if(args.has("date"))schedule=AlarmSchedule.single(h,m,LocalDate.parse(stringArg(args,"date")));
+                else if(old.recurring())schedule=AlarmSchedule.recurring(h,m,old.days);
+                else if(old.date.atTime(h,m).isAfter(now.toLocalDateTime()))schedule=AlarmSchedule.single(h,m,old.date);
+                else schedule=AlarmSchedule.next(h,m,null,now);
+                schedule.validateFuture(now);
+                if(old.same(schedule))return DeviceTools.outcome("verified","Sveglia già con il calendario richiesto").put("ref",ref(event)).put("schedule",schedule.description()).put("state",event.state);
                 for(TimedProtocol.Event e:before.alarms)if(!Arrays.equals(e.idBytes,event.idBytes)&&sameSchedule(e,schedule))return DeviceTools.outcome("rejected","Esiste già una sveglia con lo stesso orario e calendario");
                 long n=id();request(n,TimedProtocol.edit(n,event,schedule));Snapshot after=list();
                 TimedProtocol.Event current=same(after.alarms,event);
-                if(current!=null&&current.state==event.state&&sameSchedule(current,schedule))return DeviceTools.outcome("verified","Orario modificato e verificato; calendario conservato").put("ref",ref(current));
+                if(current!=null&&current.state==event.state&&sameSchedule(current,schedule))return DeviceTools.outcome("verified","Calendario modificato e verificato").put("ref",ref(current)).put("schedule",schedule.description()).put("state",current.state);
                 return unknown();
             }
             long n=id();long expected="disable_alarm".equals(op)?4:"pause_timer".equals(op)?2:1;
