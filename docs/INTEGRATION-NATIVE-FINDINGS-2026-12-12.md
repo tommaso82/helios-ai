@@ -1,5 +1,7 @@
 # Friday — consolidamento secondo audit nativo, 12 dicembre 2026
 
+**Aggiornamento incrementale del 13 dicembre 2026.** Consultare anche il [dossier originale sui contratti diretti](Friday-Contratti-diretti-2026-12-13.md), archiviato integralmente dopo questo checkpoint. Contiene nuove evidenze statiche su D4/ClientOp, ADD/RESET, snapshot timer, cronometro, stabilità Binder, quadranti e rendering, Cast e politica di riapertura del microfono. I collegamenti RPC residui, l'accessibilità effettiva e il collaudo restano aperti; non modifica le classificazioni di prova fisica o la build installata. Le proposte sui follow-up non sostituiscono il piano del proprietario ancora in discussione.
+
 ## Stato e fonti
 0.5.2-alpha installata, versionCode57, commit APK 7c375bd30732d2d79226eaaf3ef4ac8057136eba, [CI success](https://github.com/tommaso82/helios-ai/actions/runs/49012860128), [APK](https://github.com/tommaso82/helios-ai/actions/runs/49012860128/artifacts/16633462004). Test utente positivo complessivo: timer creato via Ok Google, interrogazione del residuo e pausa via Friday. Nessun log individuale o misura quantitativa. Non certifica altre funzioni o stabilità globale. Nuove operazioni sveglie ancora da collaudare. Bridge sperimentale, non affidargli sveglie essenziali.
 

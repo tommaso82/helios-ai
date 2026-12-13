@@ -1,5 +1,7 @@
 # Friday · Censimento delle funzioni native del Lenovo Smart Clock 2
 
+**Aggiornamento incrementale del 13 dicembre 2026.** Consultare anche il [dossier originale sui contratti diretti](Friday-Contratti-diretti-2026-12-13.md), archiviato integralmente dopo questo checkpoint. Contiene nuove evidenze statiche su D4/ClientOp, ADD/RESET, snapshot timer, cronometro, stabilità Binder, quadranti e rendering, Cast e politica di riapertura del microfono. I collegamenti RPC residui, l'accessibilità effettiva e il collaudo restano aperti; non modifica le classificazioni di prova fisica o la build installata. Le proposte sui follow-up non sostituiscono il piano del proprietario ancora in discussione.
+
 **Aggiornamento del 13 dicembre 2026.** Il [dossier DisplayRequest e DisplayEvent](Friday-Display.md) identifica i 24 rami rimasti aperti nella prima ricognizione e distingue le alternative Java da quelle native. Il [registro tecnico CSV](Friday-Display.csv) contiene i riferimenti per ogni campo. Le 106 voci funzionali qui sotto restano il punto di partenza. [Consulta la matrice delle funzioni in CSV](Friday-Censimento.csv).
 
 **13 dicembre 2026** · Lenovo CD-24502F · Android 10 ARMv7 · Helios [alpha-0.5.0, revisione 2676cc7](https://github.com/tommaso82/helios-ai/blob/2676cc7c0d4616149d3e3ae7c817f134a5ae7461/docs/INTEGRATION-NATIVE-FINDINGS-2026-12-12.md) · app Alpha 0.5.2, codice 57, commit applicativo 7c375bd.

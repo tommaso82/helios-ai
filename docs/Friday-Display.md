@@ -1,5 +1,7 @@
 # Friday · DisplayRequest e DisplayEvent sul Lenovo Smart Clock 2
 
+**Aggiornamento incrementale del 13 dicembre 2026.** Consultare anche il [dossier originale sui contratti diretti](Friday-Contratti-diretti-2026-12-13.md), archiviato integralmente dopo questo checkpoint. Contiene nuove evidenze statiche su D4/ClientOp, ADD/RESET, snapshot timer, cronometro, stabilità Binder, quadranti e rendering, Cast e politica di riapertura del microfono. I collegamenti RPC residui, l'accessibilità effettiva e il collaudo restano aperti; non modifica le classificazioni di prova fisica o la build installata. Le proposte sui follow-up non sostituiscono il piano del proprietario ancora in discussione.
+
 **13 dicembre 2026** · CD-24502F · Android 10 · ARMv7 · Analisi statica di Launcher, Core e libassistant.so
 
 **Identificati tutti e 24 i rami rimasti aperti nel Launcher.** Ai 27 rami Java complessivi si aggiunge D28, riconosciuto dal parser nativo. Per il verso opposto risultano 22 alternative Java e una ulteriore alternativa nativa E24. Il metodo di callback si chiama onAssistantDisplayEvent, il messaggio nativo ricevuto si chiama AssistantEvent.
