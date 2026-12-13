@@ -1,6 +1,16 @@
-# Friday Alpha 0.5.2 — stato corrente, 12 dicembre 2026
+# Friday Alpha 0.5.2 — stato corrente, 13 dicembre 2026
 
-## NUOVO checkpoint — dossier indipendente ricevuto e consolidato
+## Censimento delle funzioni e dei messaggi nativi
+
+La build installata resta **0.5.2, versionCode 57**. Questo aggiornamento documenta l’analisi statica. Nessuna nuova prova sul clock. La creazione diretta dei timer da Friday resta da verificare. Gli otto test offline coprono la struttura dei messaggi sintetici.
+
+1. [Censimento delle 106 voci](docs/Friday-Censimento.md) · [CSV](docs/Friday-Censimento.csv). Distingue prove fisiche storiche, riscontri nei binari e funzioni già integrate.
+2. [DisplayRequest e DisplayEvent](docs/Friday-Display.md) · [CSV tecnico](docs/Friday-Display.csv). Identificati i 24 rami rimasti aperti. Il parser nativo riconosce 28 richieste e 23 eventi, inclusi D28 ed E24 assenti dagli schemi Java esaminati.
+3. [Consolidamento della ricerca](docs/INTEGRATION-NATIVE-FINDINGS-2026-12-12.md). Le sezioni 14 e 15 riassumono i test offline e le conseguenze per il parser di Friday.
+
+**Attenzione alle sveglie.** E20 contiene una sola lista. Per la lettura completa verificare entrambe le liste in E4.7.1. In E13.3 i campi delle durate di squillo e snooze hanno ordine inverso rispetto alla richiesta di modifica D23.11.
+
+## Checkpoint storico del 12 dicembre — dossier indipendente ricevuto e consolidato
 **Leggere prima [consolidamento e decisioni operative](docs/INTEGRATION-NATIVE-FINDINGS-2026-12-12.md), poi [dossier originale integrale](docs/RESEARCH-FRIDAY-HELIOS-DOSSIER-2026-12-12.md).** La 0.5.2 resta installata e invariata; il testo del checkpoint sotto relativo all'attesa del dossier è storico. Preferenza esplicita del proprietario: comandi strutturati diretti come per le sveglie, non Google Assistant come secondo interprete. Per CreateTimer il collega ha ricostruito la RPC e il ClientOp ma non l'ingresso ordinario diretto; text.QUERY è solo fallback candidato, non da implementare senza accordo. Nuovi risultati: op10 anteprima suoneria, field7 impostazioni globali, field20 update asincrono, enum suonerie, OEM tap/LED, Cast enum/mask. Tutti gli offset sono nel dossier; nessuna prova hardware nuova oltre il test timer riferito. Audio/follow-up invariato. Ripartire da direct-first CreateTimer, mantenendo le altre funzioni native e collaudo raggruppato.
 
 

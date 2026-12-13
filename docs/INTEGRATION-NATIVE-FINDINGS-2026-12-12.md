@@ -243,3 +243,24 @@ Esecuzione completa in container sugli allegati originali /mnt/data: 8/8 metodi 
 ### C. Gate residui
 
 La suite dimostra la coerenza wire del sottoinsieme ricostruito con due serializzatori e gli ancoraggi statici, non un round-trip del vero parser vendor: manca la risoluzione runtime del weak message di ExecuteLocalActionRequest e il collegamento residuo RPC server/delegate. Non certifica autorizzazioni, persistenza, consegna callback, semantica del display field4 né ringing. Nessun messaggio inviato al clock; non è codice applicativo, nessuna nuova tool Gemini, nessun text.QUERY. Proseguire la verifica statica del weak message e degli archi RPC/scheduler, mantenere il collaudo hardware isolato come passaggio obbligatorio per promuovere CreateTimer. Follow-up spurio sempre rinviato.
+
+## 15. Censimento DisplayRequest e AssistantEvent, 13 dicembre 2026
+
+- [Censimento generale](Friday-Censimento.md) e [CSV funzionale](Friday-Censimento.csv). Le 79 voci iniziali e le 27 aggiunte includono controlli, proprietà e notifiche. Le evidenze sul dispositivo risalgono ai test precedenti.
+- [Dossier Display](Friday-Display.md) e [CSV dei 61 campi](Friday-Display.csv). Il dossier confronta i descrittori protobuf del Launcher e del Core con i parser e i nomi RTTI in libassistant.so. Include gli offset e 18 sottotipi di automazione e Phenotype.
+
+**Copertura.** Identificati i 24 rami Java oltre a D4, D5 e D23. Il parser nativo aggiunge D28 ShowSleepTimerRequest. Nel verso opposto, il callback onAssistantDisplayEvent trasporta AssistantEvent. Il nativo riconosce 23 alternative contro 22 in Java. E24 è ZwiebackUpdateEvent, mentre E17 è un campo accessorio fuori dal oneof. La presenza di un tipo non certifica l’accesso dall’app.
+
+**Implicazioni per il parser.**
+
+| Percorso | Riscontro statico | Criterio di verifica |
+|---|---|---|
+| E4.1 e E4.2 | Intestazione e stato della risposta. Il validatore nativo ammette 0…4 e il Core tratta 1 come successo per capacità e configurazione | Correlare la richiesta e verificare separatamente l’effetto reale |
+| E4.7.1 | Due campi indipendenti per le liste | Distinguere campo assente e lista presente ma vuota |
+| E20.1 o E20.2 | L’aggiornamento sceglie fra sveglie e timer | Preservare la lista assente. Evitare di completare una richiesta in attesa di E4 |
+| E13.3 | Campo 1 squillo, campo 2 snooze, entrambi in ms | Provare durate diverse. D23.11.1.1 usa 1 snooze e 2 squillo |
+| E16 e D21 | Il backend indirizza il ClientOp al client e il client comunica il completamento | Nessuna prova di un comando esterno per inserire schede grafiche |
+
+**Altri risultati.** E1 distingue stato, origine dell’ascolto ed esito del turno. D19.1 ed E13.1.5 riguardano Non disturbare. E13.2 ha campi distinti per accessibilità e sottotitoli. D10 ed E11 comprendono automazione domestica. D14 identifica PlayTtsRequest, mentre D28 ed E23 riguardano il pannello sleep timer. Formato applicativo e utilizzabilità esterna richiedono ancora riscontri.
+
+**Stato della build.** Nessuna modifica applicativa, nuova build o prova sul dispositivo in questo aggiornamento. Restano validi i limiti della sezione 14 su CreateTimer e quelli del bridge sperimentale.
