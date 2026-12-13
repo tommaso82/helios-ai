@@ -12,7 +12,9 @@ public class ManualVadProtocolTest {
         for(JSONObject setup:new JSONObject[]{manual,legacy}){
             assertEquals(0,setup.getJSONObject("outputAudioTranscription").length());
             assertEquals("AUDIO",setup.getJSONObject("generationConfig").getJSONArray("responseModalities").getString(0));
-            assertFalse(setup.has("inputAudioTranscription"));
+            assertEquals(0,setup.getJSONObject("inputAudioTranscription").length());
+            String prompt=setup.getJSONObject("systemInstruction").getJSONArray("parts").getJSONObject(0).getString("text");
+            assertTrue(prompt.contains("Non aggiungere mai domande di cortesia finali"));
         }
     }
     @Test public void activitySignalsAreNotStreamEnd() throws Exception{
@@ -38,7 +40,7 @@ public class ManualVadProtocolTest {
         assertEquals(256,tail.retainedLength());
         assertEquals(513,tail.nonSpaceCount());
         tail.append("late");
-        assertTrue(tail.snapshot(false,false,false,false,false,false).endedWithQuestion);
+        assertTrue(tail.snapshot(false,false,false,false,false,false,false).endedWithQuestion);
     }
     @Test public void mixedTranscriptionPreservesControlAndAudioFields() throws Exception{
         for(String field:new String[]{"modelTurn","generationComplete","interrupted","waitingForInput","voiceActivity"}){
@@ -46,7 +48,7 @@ public class ManualVadProtocolTest {
             JSONObject content=new JSONObject().put("outputTranscription",new JSONObject().put("text","Prego!")).put(field,true);
             assertTrue(field,GeminiProtocol.retainServerMessage(new JSONObject().put("serverContent",content),tail));
             assertTrue(content.has(field));assertFalse(content.has("outputTranscription"));
-            assertTrue(tail.snapshot(false,false,false,false,false,false).closingReply);
+            assertTrue(tail.snapshot(false,false,false,false,false,false,false).closingReply);
         }
         for(String field:new String[]{"toolCall","goAway","voiceActivity","setupComplete"}){
             TurnPolicy.TranscriptTail tail=new TurnPolicy.TranscriptTail();tail.begin();
@@ -56,5 +58,36 @@ public class ManualVadProtocolTest {
             assertTrue(message.has(field));assertFalse(content.has("outputTranscription"));
         }
         assertTrue(GeminiProtocol.retainServerMessage(new JSONObject().put("serverContent",new JSONObject().put("turnComplete",true)),new TurnPolicy.TranscriptTail()));
+    }
+    @Test public void inputSpeechIsBooleanOnlyAndPureDeltasAreDropped() throws Exception{
+        for(Object value:new Object[]{"","  \t\n\u00a0","Ciao",JSONObject.NULL,42}){
+            TurnPolicy.TranscriptTail tail=new TurnPolicy.TranscriptTail();tail.begin();
+            JSONObject content=new JSONObject().put("inputTranscription",new JSONObject().put("text",value));
+            assertFalse(GeminiProtocol.retainServerMessage(new JSONObject().put("serverContent",content),tail));
+            assertFalse(content.has("inputTranscription"));
+            assertEquals("Ciao".equals(value),tail.snapshot(false,false,false,false,false,false,true).hadInputSpeech);
+            assertEquals(0,tail.retainedLength());
+        }
+        TurnPolicy.TranscriptTail tail=new TurnPolicy.TranscriptTail();tail.begin();
+        JSONObject marker=new JSONObject().put("inputTranscription",new JSONObject());
+        assertFalse(GeminiProtocol.retainServerMessage(new JSONObject().put("serverContent",marker),tail));
+        assertTrue(tail.snapshot(false,false,false,false,false,false,true).hadInputSpeech);
+        tail.begin();
+        JSONObject absent=new JSONObject().put("inputTranscription",JSONObject.NULL);
+        assertFalse(GeminiProtocol.retainServerMessage(new JSONObject().put("serverContent",absent),tail));
+        assertFalse(tail.snapshot(false,false,false,false,false,false,true).hadInputSpeech);
+    }
+    @Test public void mixedInputOutputAndControlPreserveOnlyAllowedData() throws Exception{
+        TurnPolicy.TranscriptTail tail=new TurnPolicy.TranscriptTail();tail.begin();
+        JSONObject content=new JSONObject()
+                .put("inputTranscription",new JSONObject().put("text","voce"))
+                .put("outputTranscription",new JSONObject().put("text","A che ora?"))
+                .put("turnComplete",true);
+        assertTrue(GeminiProtocol.retainServerMessage(new JSONObject().put("serverContent",content),tail));
+        assertFalse(content.has("inputTranscription"));assertFalse(content.has("outputTranscription"));
+        assertTrue(content.getBoolean("turnComplete"));
+        TurnPolicy.TurnSignals signals=tail.snapshot(false,false,false,false,false,false,true);
+        assertTrue(signals.hadInputSpeech);assertTrue(signals.endedWithQuestion);
+        tail.clear();assertFalse(tail.snapshot(false,false,false,false,false,false,true).hadInputSpeech);
     }
 }

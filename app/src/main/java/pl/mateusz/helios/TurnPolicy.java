@@ -16,11 +16,14 @@ final class TurnPolicy {
     static final class TurnSignals {
         final boolean hadMutatingToolVerified,hadStatusToolVerified,hadListToolVerified,hadToolFailure;
         final boolean transcriptPresent,endedWithQuestion,closingReply,emptyTurn,errorOrCancelled;
+        final boolean isFollowUp,hadInputSpeech;
         TurnSignals(boolean mutating,boolean status,boolean list,boolean failure,
-                boolean present,boolean question,boolean closing,boolean empty,boolean error){
+                boolean present,boolean question,boolean closing,boolean empty,boolean error,
+                boolean isFollowUp,boolean hadInputSpeech){
             hadMutatingToolVerified=mutating;hadStatusToolVerified=status;hadListToolVerified=list;
             hadToolFailure=failure;transcriptPresent=present;endedWithQuestion=question;
             closingReply=closing;emptyTurn=empty;errorOrCancelled=error;
+            this.isFollowUp=isFollowUp;this.hadInputSpeech=hadInputSpeech;
         }
     }
 
@@ -39,7 +42,7 @@ final class TurnPolicy {
             endQuietFrames=spontaneous?70:90;
             leadFrames=spontaneous?30:20;
             maxCaptureMs=spontaneous?12_000:30_000;
-            postPlaybackGuardMs=350;
+            postPlaybackGuardMs=250;
             onsetGraceMs=300;
         }
     }
@@ -47,8 +50,8 @@ final class TurnPolicy {
     private final UserMode userMode;
     private final long[] reopenTimes;
     private final long reopenWindowMs;
-    private final int continueCap;
-    private int consecutiveContinue,oldest,count;
+    private final int continueCap,expectReplyCap;
+    private int consecutiveContinue,consecutiveExpectReply,oldest,count;
 
     TurnPolicy(UserMode userMode){
         if(userMode==null)throw new IllegalArgumentException("user mode");
@@ -57,6 +60,7 @@ final class TurnPolicy {
         reopenTimes=new long[continuous?12:6];
         reopenWindowMs=continuous?120_000L:60_000L;
         continueCap=continuous?6:2;
+        expectReplyCap=continuous?3:2;
     }
 
     /** Initial capture uses the reply profile, not a counted microphone reopening. */
@@ -76,9 +80,12 @@ final class TurnPolicy {
     }
     Decision decide(TurnSignals s,long nowMs){
         if(s.emptyTurn||s.errorOrCancelled)return complete("empty_or_error");
+        if(s.isFollowUp&&!s.hadInputSpeech)return complete("no_input_speech");
         if(!s.transcriptPresent)return complete("missing_transcript");
         if(s.endedWithQuestion){
+            if(consecutiveExpectReply>=expectReplyCap)return complete("expect_reply_cap");
             if(!allowReopen(nowMs))return complete("rate_limited");
+            consecutiveExpectReply++;
             consecutiveContinue=0;
             return new Decision(FollowUpMode.EXPECT_REPLY,userMode==UserMode.CONTINUOUS?6000:5000,false,"question");
         }
@@ -88,6 +95,7 @@ final class TurnPolicy {
         if(consecutiveContinue>=continueCap)return complete("continue_cap");
         if(!allowReopen(nowMs))return complete("rate_limited");
         consecutiveContinue++;
+        consecutiveExpectReply=0;
         return new Decision(FollowUpMode.CONTINUE,userMode==UserMode.CONTINUOUS?4000:2500,false,"conversational_continue");
     }
 
@@ -107,25 +115,33 @@ final class TurnPolicy {
     /** Socket callback and conversation worker share only this bounded, erasable tail.
      * No transcript strings are returned, logged or retained by the policy. */
     static final class TranscriptTail {
-        private static final String[] CLOSINGS={"prego","di nulla","di niente","figurati","a presto",
-                "alla prossima","buonanotte","buona notte","ciao","va bene ciao","perfetto ciao","ok ciao"};
+        private static final String[] CLOSINGS={"prego","prego figurati","prego di nulla","prego di niente",
+                "di nulla","di niente","figurati","a presto","alla prossima","buonanotte","buona notte",
+                "ciao","ciao ciao","ciao a presto","va bene ciao","perfetto ciao","ok ciao","grazie a te","a dopo"};
+        private static final String[] COURTESY={"serve altro","ti serve altro","le serve altro","c'è altro",
+                "ce altro","hai bisogno di altro","hai altre domande","altre domande",
+                "posso aiutarti con altro","posso aiutarti con qualcos'altro","posso fare altro",
+                "posso fare qualcos'altro","vuoi sapere altro","vuoi sapere qualcos'altro",
+                "desideri altro","qualcos'altro","altro"};
         private final char[] tail=new char[256];
         private int head,size;
         private long nonSpace;
-        private boolean present,active;
+        private boolean present,active,hadInputSpeech,truncated;
 
         synchronized void begin(){clear();active=true;}
         synchronized void clear(){
-            java.util.Arrays.fill(tail,'\0');head=size=0;nonSpace=0;present=active=false;
+            java.util.Arrays.fill(tail,'\0');head=size=0;nonSpace=0;
+            present=active=hadInputSpeech=truncated=false;
         }
         synchronized void seal(){active=false;}
+        synchronized void markInputSpeech(){if(active)hadInputSpeech=true;}
         synchronized void append(String delta){
             if(!active||delta==null)return;
             for(int i=0;i<delta.length();i++){
                 char c=delta.charAt(i);
                 if(!space(c)){present=true;if(nonSpace<Long.MAX_VALUE)nonSpace++;}
                 if(size<tail.length){tail[(head+size)%tail.length]=c;size++;}
-                else{tail[head]=c;head=(head+1)%tail.length;}
+                else{tail[head]=c;head=(head+1)%tail.length;truncated=true;}
             }
         }
         synchronized int retainedLength(){return size;}
@@ -149,38 +165,53 @@ final class TurnPolicy {
             }
             return false;
         }
-        private boolean closing(){
-            if(!present||nonSpace>40)return false;
-            // Do not mistake a truncated suffix for an entire short utterance.
-            long retained=0;
-            for(int i=0;i<size;i++)if(!space(at(i)))retained++;
-            if(retained!=nonSpace)return false;
-            int end=size;
-            while(end>0&&(space(at(end-1))||punctuation(at(end-1))))end--;
+        private static boolean sentenceBoundary(char c){
+            return c=='.'||c=='!'||c=='\n'||c==';'||c==':';
+        }
+        /** Exact bounded comparison; the temporary buffer never escapes this method. */
+        private boolean matches(int start,int end,String[] phrases,boolean punctuationAsSpace){
+            while(start<end&&(space(at(start))||punctuation(at(start))))start++;
+            while(end>start&&(space(at(end-1))||punctuation(at(end-1))))end--;
             char[] normalized=new char[256];
             int length=0;
             boolean gap=false;
             try{
-                for(int i=0;i<end;i++){
+                for(int i=start;i<end;i++){
                     char c=at(i);
-                    if(space(c)){gap=length>0;continue;}
+                    if(space(c)||(punctuationAsSpace&&punctuation(c))){gap=length>0;continue;}
                     if(gap){normalized[length++]=' ';gap=false;}
-                    normalized[length++]=Character.toLowerCase(c);
+                    // Recognize both straight and typographic Italian apostrophes.
+                    normalized[length++]=c=='\u2019'?'\'':Character.toLowerCase(c);
                 }
-                for(String phrase:CLOSINGS){
-                    int n=phrase.length();
-                    if(length<n)continue;
+                for(String phrase:phrases){
+                    if(length!=phrase.length())continue;
                     boolean match=true;
-                    for(int i=0;i<n;i++)if(normalized[i]!=phrase.charAt(i)){match=false;break;}
-                    if(match&&(length==n||space(normalized[n])||punctuation(normalized[n])))return true;
+                    for(int i=0;i<length;i++)if(normalized[i]!=phrase.charAt(i)){match=false;break;}
+                    if(match)return true;
                 }
                 return false;
             }finally{java.util.Arrays.fill(normalized,'\0');}
         }
+        private boolean courtesyQuestion(){
+            int start=0,end=size;
+            while(end>0&&(space(at(end-1))||closingWrapper(at(end-1))))end--;
+            // question() already established the final question mark.
+            for(int i=end-2;i>=0;i--){
+                if(sentenceBoundary(at(i))){start=i+1;break;}
+            }
+            // If the beginning was discarded, only a known sentence boundary is safe.
+            if(truncated&&start==0)return false;
+            return matches(start,end,COURTESY,false);
+        }
+        private boolean closing(){
+            return present&&!truncated&&nonSpace<=40&&matches(0,size,CLOSINGS,true);
+        }
         synchronized TurnSignals snapshot(boolean mutating,boolean status,boolean list,
-                boolean failure,boolean empty,boolean error){
-            boolean q=present&&question();
-            return new TurnSignals(mutating,status,list,failure,present,q,!q&&closing(),empty,error);
+                boolean failure,boolean empty,boolean error,boolean isFollowUp){
+            boolean rawQuestion=present&&question();
+            boolean q=rawQuestion&&!courtesyQuestion();
+            return new TurnSignals(mutating,status,list,failure,present,q,!rawQuestion&&closing(),
+                    empty,error,isFollowUp,hadInputSpeech);
         }
     }
 }

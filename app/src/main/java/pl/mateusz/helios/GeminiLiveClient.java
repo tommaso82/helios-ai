@@ -49,15 +49,16 @@ final class GeminiLiveClient implements VoiceSession {
             else if("list_events".equals(name))hadListToolVerified=true;
         }else hadToolFailure=true;
     }
-    private TurnPolicy.TurnSignals turnSignals(Socket socket,boolean empty,boolean error){
+    private TurnPolicy.TurnSignals turnSignals(Socket socket,boolean empty,boolean error,boolean isFollowUp){
         return socket.transcript.snapshot(hadMutatingToolVerified,hadStatusToolVerified,
-                hadListToolVerified,hadToolFailure,empty,error);
+                hadListToolVerified,hadToolFailure,empty,error,isFollowUp);
     }
     private TurnPolicy.Decision decideTurn(TurnPolicy policy,TurnPolicy.UserMode userMode,TurnPolicy.TurnSignals signals){
         TurnPolicy.Decision next=policy.decide(signals,SystemClock.elapsedRealtime());
         event("turn_policy","mode="+next.mode+" reason="+next.reason+" user_mode="+userMode+
                 " window_ms="+next.listenWindowMs+" transcript="+(signals.transcriptPresent?"present":"absent")+
-                " question="+signals.endedWithQuestion+" closing="+signals.closingReply+" empty="+signals.emptyTurn);
+                " question="+signals.endedWithQuestion+" closing="+signals.closingReply+
+                " input_speech="+signals.hadInputSpeech+" empty="+signals.emptyTurn);
         return next;
     }
     private final java.util.LinkedHashMap<String,JSONObject> completedTools=new java.util.LinkedHashMap<>();
@@ -117,7 +118,7 @@ final class GeminiLiveClient implements VoiceSession {
         TurnPolicy.UserMode userMode=AlphaPrefs.conversationMode(context);
         TurnPolicy policy=new TurnPolicy(userMode);
         TurnPolicy.Decision profile=TurnPolicy.initial(AlphaPrefs.listenCue(context));
-        boolean pendingDecision=false;
+        boolean pendingDecision=false,isFollowUp=false;
         AudioManager manager=(AudioManager)context.getSystemService(Context.AUDIO_SERVICE);
         AudioManager.OnAudioFocusChangeListener focus=change->{if(change<0)cancel();};
         sessionDeadline=SystemClock.elapsedRealtime()+SESSION_MS;
@@ -137,6 +138,7 @@ final class GeminiLiveClient implements VoiceSession {
             for(int turn=0;turn<20&&!cancelled&&SystemClock.elapsedRealtime()<sessionDeadline;turn++){
                 if(turn>0&&stopFollowUp)break;
                 phase="capture";
+                isFollowUp=turn>0;
                 socket.emptyTurn=false;
                 socket.transcript.clear();
                 resetTurnTools();
@@ -144,13 +146,13 @@ final class GeminiLiveClient implements VoiceSession {
                 JSONObject first=shared==null?capture(socket,turn>0,profile):captureShared(socket,turn>0,profile);
                 if(first==null){
                     if(socket.emptyTurn||cancelled||stopFollowUp)
-                        decideTurn(policy,userMode,turnSignals(socket,socket.emptyTurn,cancelled||stopFollowUp));
+                        decideTurn(policy,userMode,turnSignals(socket,socket.emptyTurn,cancelled||stopFollowUp,isFollowUp));
                     pendingDecision=false;
                     break;
                 }
                 phase="playback";
                 if(shared!=null)event("conversation_state","PLAYBACK");
-                TurnPolicy.TurnSignals signals=play(socket,first);
+                TurnPolicy.TurnSignals signals=play(socket,first,isFollowUp);
                 TurnPolicy.Decision next=decideTurn(policy,userMode,signals);
                 pendingDecision=false;
                 if(next.mode==TurnPolicy.FollowUpMode.COMPLETE||cancelled||stopFollowUp||
@@ -161,7 +163,7 @@ final class GeminiLiveClient implements VoiceSession {
             if(!cancelled&&shared==null)state("Pronto");
         }catch(Exception e){
             if(pendingDecision&&socket!=null)
-                decideTurn(policy,userMode,turnSignals(socket,socket.emptyTurn,true));
+                decideTurn(policy,userMode,turnSignals(socket,socket.emptyTurn,true,isFollowUp));
             // Do not log URI, API key, server payload or conversation contents.
             if(!cancelled){
                 String detail=e instanceof IOException?e.getMessage():e.getClass().getSimpleName();
@@ -466,7 +468,7 @@ final class GeminiLiveClient implements VoiceSession {
         }
         socket.json(new JSONObject().put("toolResponse",new JSONObject().put("functionResponses",responses)));
     }
-    private TurnPolicy.TurnSignals play(Socket socket,JSONObject first) throws Exception{
+    private TurnPolicy.TurnSignals play(Socket socket,JSONObject first,boolean isFollowUp) throws Exception{
         AudioTrack track=null;long frames=0;boolean complete=false;
         long deadline=SystemClock.elapsedRealtime()+90000;
         try{
@@ -520,7 +522,7 @@ final class GeminiLiveClient implements VoiceSession {
             }
             boolean empty=complete&&frames==0;
             if(empty)event("no_response","empty_turn");
-            return turnSignals(socket,empty,cancelled||stopFollowUp||!complete||socket.failure!=null);
+            return turnSignals(socket,empty,cancelled||stopFollowUp||!complete||socket.failure!=null,isFollowUp);
         }finally{
             socket.transcript.clear();
             if(track!=null){try{track.pause();track.flush();track.stop();}catch(Exception ignored){}track.release();}

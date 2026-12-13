@@ -90,7 +90,7 @@ public final class AlphaVoiceService extends Service {
                 boolean include=java.util.Arrays.asList("gemini_connected","native_tool_start","native_tool","capture_policy",
                     "microphone_started","microphone_released","playback_completed","listen_cue","capture_end","audio_end",
                     "response_started","conversation_state","local_vad","server_vad","server_event","follow_up_quiet","no_response",
-                    "ready").contains(name);
+                    "ready","turn_policy").contains(name);
                 Log.i("HeliosAlpha","session "+name+(include?" "+detail:""));
             }
         };

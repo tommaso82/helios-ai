@@ -1,5 +1,14 @@
 # Friday Alpha 0.5.2 — stato corrente, 13 dicembre 2026
 
+## Alpha 0.5.4 — microfix follow-up dopo il collaudo della 0.5.3
+
+Versione 0.5.4-alpha, versionCode 59. Base applicativa [1076cb5](https://github.com/tommaso82/helios-ai/commit/1076cb54dd380000b6bbbba5f0f9928235d68ef8), [CI 0.5.3 riuscita](https://github.com/tommaso82/helios-ai/actions/runs/49115050347). Collaudo fisico della 0.5.3 riferito dal proprietario: 13 sessioni, nessun eco TTS passato, guardia di 350 ms troppo lunga per un ringraziamento immediato. Nessun log integrale o nuova prova fisica della 0.5.4 acquisiti.
+
+- `turn_policy` ora incluso nell'allowlist logcat, con il solo booleano aggiuntivo `input_speech`. Il setup Live richiede anche inputAudioTranscription; i messaggi sono ridotti a presenza di parlato riconosciuto, mai conservato il testo di input. I delta puri di input/output non occupano la coda da 128 messaggi; buffer output 256 char invariato e azzerato a fine turno. Il segnale assente chiude con `no_input_speech` solo nei follow-up; iniziale esente. Non è un riconoscimento del destinatario e non annulla audio/tool già eseguiti. Se Gemini non consegna il segnale prima della decisione, prevale la chiusura prudente.
+- Prompt: niente domande di cortesia finali. Filtro locale esatto delle 17 formule nell'ultima frase; le domande vere mantengono EXPECT_REPLY. Chiusure brevi: solo match esatto delle 19 formule, massimo 40 caratteri non-spazio, buffer non troncato. Non classificare come chiusura «Ciao! Dimmi pure.» o «Prego, dimmi pure.».
+- Cap EXPECT_REPLY consecutivi: 2 in Essenziale/Naturale, 3 in Continuativa; `expect_reply_cap`, azzerato su CONTINUE. Rate limiter, cap CONTINUE, profili VAD e finestre precedenti invariati. Guardia post-playback solo se riapre: 250 ms.
+- Test JVM estesi per priorità, cap/reset, rate limiter, riconoscimento input, rimozione payload, formule di cortesia, chiusure e setup. CI esegue testDebugUnitTest e assembleDebug ARMv7, verifica APK v59. Nessuna modifica al bridge timed, audio persistente, SpeechTurnGate, dipendenze o modelli. Validazione fisica della 0.5.4 ancora da fare.
+
 ## Alpha 0.5.3 — candidata per collaudo, solo follow-up
 
 Versione applicativa 0.5.3-alpha, versionCode 58. La 0.5.2 (57) rimane il riferimento installato fino a un nuovo test fisico. Nessuna modifica alle funzionalità native, al bridge timed, ai modelli wake, alla sorgente PCM persistente o alle dipendenze. Non usare il bridge sperimentale per sveglie essenziali.

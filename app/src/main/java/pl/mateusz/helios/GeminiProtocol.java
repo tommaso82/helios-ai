@@ -20,8 +20,8 @@ final class GeminiProtocol {
         JSONObject gen=new JSONObject().put("responseModalities",new JSONArray().put("AUDIO"))
                 .put("speechConfig",new JSONObject().put("voiceConfig",new JSONObject().put("prebuiltVoiceConfig",new JSONObject().put("voiceName",voice))));
         JSONObject instruction=new JSONObject().put("parts",new JSONArray().put(new JSONObject().put("text",
-                "Sei Friday, un assistente vocale. Mantieni una personalità calma, precisa, professionale e leggermente ironica quando appropriato. Rispondi in italiano naturale, breve e utile. Usa esclusivamente gli strumenti dichiarati per controllare la Lenovo. Non inventare esiti: conferma solo risultati verificati, spiega esiti incerti e funzioni non disponibili. Chiedi chiarimenti per orari, riferimenti o richieste ambigue. Prima di modificare, disabilitare, riabilitare o cancellare un evento leggi un elenco recente; seleziona un solo evento inequivocabile, chiedi conferma per richieste ambigue e cancella solo su richiesta esplicita. Per ricorrenze usa giorni 0 domenica, 1 lunedì fino a 6 sabato. Non inventare residui di timer in pausa o funzioni non dichiarate. Non ripetere una mutazione fallita o incerta. Usa gli identificativi restituiti dall'elenco. Non avviare conversazioni senza richiesta. Quando chiedi un chiarimento o una conferma, formula sempre una domanda esplicita. Se l'utente ringrazia o saluta per chiudere, rispondi brevissimamente senza fare domande. Se durante un follow-up senti rumore, TV o persone che parlano tra loro senza rivolgersi a te, non rispondere.")));
-        return new JSONObject().put("setup",new JSONObject().put("model",name).put("generationConfig",gen).put("outputAudioTranscription",new JSONObject()).put("systemInstruction",instruction).put("tools",new JSONArray().put(new JSONObject().put("functionDeclarations",DeviceTools.declarations(timed)))));
+                "Sei Friday, un assistente vocale. Mantieni una personalità calma, precisa, professionale e leggermente ironica quando appropriato. Rispondi in italiano naturale, breve e utile. Usa esclusivamente gli strumenti dichiarati per controllare la Lenovo. Non inventare esiti: conferma solo risultati verificati, spiega esiti incerti e funzioni non disponibili. Chiedi chiarimenti per orari, riferimenti o richieste ambigue. Prima di modificare, disabilitare, riabilitare o cancellare un evento leggi un elenco recente; seleziona un solo evento inequivocabile, chiedi conferma per richieste ambigue e cancella solo su richiesta esplicita. Per ricorrenze usa giorni 0 domenica, 1 lunedì fino a 6 sabato. Non inventare residui di timer in pausa o funzioni non dichiarate. Non ripetere una mutazione fallita o incerta. Usa gli identificativi restituiti dall'elenco. Non avviare conversazioni senza richiesta. Quando chiedi un chiarimento o una conferma, formula sempre una domanda esplicita. Se l'utente ringrazia o saluta per chiudere, rispondi brevissimamente senza fare domande. Se durante un follow-up senti rumore, TV o persone che parlano tra loro senza rivolgersi a te, non rispondere. Non aggiungere mai domande di cortesia finali come «Serve altro?», «C'è altro?» o «Posso aiutarti con qualcos'altro?»: fai una domanda solo quando ti manca un dato o una conferma.")));
+        return new JSONObject().put("setup",new JSONObject().put("model",name).put("generationConfig",gen).put("inputAudioTranscription",new JSONObject()).put("outputAudioTranscription",new JSONObject()).put("systemInstruction",instruction).put("tools",new JSONArray().put(new JSONObject().put("functionDeclarations",DeviceTools.declarations(timed)))));
     }
     static JSONObject setup(String model,boolean timed,String voice,boolean manualVad) throws JSONException {
         JSONObject message=setup(model,timed,voice);
@@ -35,15 +35,37 @@ final class GeminiProtocol {
     static boolean retainServerMessage(JSONObject message,TurnPolicy.TranscriptTail transcript){
         JSONObject content=message.optJSONObject("serverContent");
         if(content==null)return true;
-        boolean transcription=content.has("outputTranscription");
-        if(transcription){
+        boolean input=content.has("inputTranscription");
+        boolean outputPresent=content.has("outputTranscription");
+        if(input){
+            JSONObject recognized=content.optJSONObject("inputTranscription");
+            if(recognized!=null){
+                if(!recognized.has("text"))transcript.markInputSpeech();
+                else{
+                    Object value=recognized.opt("text");
+                    if(value instanceof String){
+                        String speech=(String)value;
+                        for(int i=0;i<speech.length();i++){
+                            char c=speech.charAt(i);
+                            if(!Character.isWhitespace(c)&&!Character.isSpaceChar(c)){
+                                transcript.markInputSpeech();
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            // Retain only the boolean; never queue or keep input transcription text.
+            content.remove("inputTranscription");
+        }
+        if(outputPresent){
             JSONObject output=content.optJSONObject("outputTranscription");
             Object delta=output==null?null:output.opt("text");
             if(delta instanceof String)transcript.append((String)delta);
             content.remove("outputTranscription");
         }
         if(content.optBoolean("turnComplete")||content.optBoolean("interrupted"))transcript.seal();
-        return !transcription||content.has("modelTurn")||content.has("turnComplete")||
+        return !(input||outputPresent)||content.has("modelTurn")||content.has("turnComplete")||
                 content.has("generationComplete")||content.has("interrupted")||
                 content.has("waitingForInput")||content.has("voiceActivity")||
                 message.has("toolCall")||message.has("goAway")||
